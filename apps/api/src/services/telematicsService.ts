@@ -19,7 +19,10 @@ import { SCORED_ROWS_ONLY } from '../lib/motiveSafetyScore.js';
 import { resolveReportCoverage, resolveDailyReportCoverage, latestReportIngestToken, type ReportCoverage } from '../features/motiveReport/reportCoverage.js';
 import { mapSamsaraBehavior } from '../telematics/samsara/behaviorLabelMap.js';
 
-const CACHE_TTL_SECS = 7200; // 2 hours — nightly sync invalidates anyway
+// 26 hours. Telematics only changes when the daily sync runs, and that sync
+// clears every telematics key and the warmer rebuilds the defaults, so a short
+// expiry only made customers wait on cold queries for nothing.
+const CACHE_TTL_SECS = 26 * 3600;
 
 // Normalized types live in telematics/interfaces — imported and re-exported
 // here for backwards compatibility with existing route imports.
@@ -56,6 +59,19 @@ export class TelematicsService {
     return cacheGetOrSet(key, CACHE_TTL_SECS, () =>
       this._fetchVehicleUtilization(orgId, startDate, endDate)
     );
+  }
+
+  /**
+   * Cache keys for one org and range, matching getVehicleUtilization and
+   * getDriverUtilization exactly, so the warmer can check what already exists.
+   */
+  async utilizationCacheKeys(orgId: string, startDate: string, endDate: string): Promise<{ vehicle: string; driver: string }> {
+    const env = config.nodeEnv === 'production' ? 'prod' : 'dev';
+    const reportToken = await latestReportIngestToken(orgId);
+    return {
+      vehicle: `${env}:telematics:vehicle:${orgId}:${startDate}:${endDate}`,
+      driver: `${env}:telematics:driver:${orgId}:${startDate}:${endDate}:r${reportToken}`,
+    };
   }
 
   private async _fetchVehicleUtilization(
