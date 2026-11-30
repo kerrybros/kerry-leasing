@@ -19,7 +19,7 @@ async function lastSuccessAt(job: CronJobType): Promise<Date | null> {
 
 export async function gatherCronHealthChecks(): Promise<CronHealthCheck[]> {
   const prisma = getAppPrisma();
-  const [motive, samsara, weekly, diesel, weeklyDelivered, reportIngest, reportEverIngested] = await Promise.all([
+  const [motive, samsara, weekly, diesel, weeklyDelivered, reportIngest, reportEverIngested, whiparound] = await Promise.all([
     lastSuccessAt(CronJobType.MOTIVE_DAILY),
     lastSuccessAt(CronJobType.SAMSARA_DAILY),
     lastSuccessAt(CronJobType.SMS_WEEKLY_DRIVER_REPORT),
@@ -41,6 +41,14 @@ export async function gatherCronHealthChecks(): Promise<CronHealthCheck[]> {
     // "idle" after we moved to the portal pull: it would never have alerted if
     // the pull died, and a dead pull is what starves the weekly scorecard.
     prisma.motiveReportIngest.findFirst({ select: { id: true } }),
+    // Whiparound sets lastSyncAt only on a successful sync, so the OLDEST active
+    // account is the one to watch: one customer's dead sync must not hide behind
+    // another's fresh one.
+    prisma.whiparoundAccount.findFirst({
+      where: { status: 'ACTIVE' },
+      orderBy: { lastSyncAt: { sort: 'asc', nulls: 'first' } },
+      select: { lastSyncAt: true },
+    }),
   ]);
 
   const weeklyLive = weeklyDelivered != null;
@@ -56,6 +64,15 @@ export async function gatherCronHealthChecks(): Promise<CronHealthCheck[]> {
       note: weeklyLive ? undefined : 'not live — no report delivered yet',
     },
     { label: 'EIA diesel price', lastSuccessAt: diesel?.updatedAt ?? null, maxAgeHours: 48 },
+    {
+      // Syncs five times a day (12, 14, 17, 20, 23 UTC), so a healthy account is
+      // at most ~13h old at the 06:30 ET check. 24h means a whole day missed.
+      label: 'Whiparound sync',
+      lastSuccessAt: whiparound?.lastSyncAt ?? null,
+      maxAgeHours: 24,
+      live: whiparound != null,
+      note: whiparound ? undefined : 'not live: no active Whiparound account',
+    },
     {
       // WHERE this check runs is the point of it, so the timing is written
       // down rather than left to be rediscovered.

@@ -181,5 +181,14 @@ export async function dispatchFrozenWeek(
     await new Promise((r) => setTimeout(r, 200));
   }
 
+  // The one-pass send bumps lastSentAt; dispatch must too, or the admin page and
+  // the weekly-live check in cron health stay pinned to the last one-pass send
+  // (2026-10-13) forever after the switch to prepare/dispatch.
+  if (!options.dryRun && result.sent > 0) {
+    await prisma.customerSmsReportConfig
+      .update({ where: { clerkOrgId }, data: { lastSentAt: new Date() } })
+      .catch((e) => console.warn(`[smsWeeklyReports] failed to update lastSentAt: ${e.message}`));
+  }
+
   return result;
 }

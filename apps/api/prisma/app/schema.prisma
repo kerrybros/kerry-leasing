@@ -267,6 +267,13 @@ model MotiveDrivingPeriod {
   @@index([date])
   @@index([status])
   @@index([clerkOrgId, date])
+  // Covering index for the per-driver miles reads (scorecard, safety by period,
+  // driver utilization): they select only driverId/date/distance, and rawResponse
+  // makes each heap row wide, so without this a year of rows took ~11s off disk.
+  @@index([clerkOrgId, date, driverId, distance])
+  // Latest odometer on the unit page: newest period for a VIN without reading
+  // every period that VIN ever drove (~7k rows, ~3s).
+  @@index([clerkOrgId, vin, endTime])
   @@index([startTime])
   @@index([lastVerifiedAt])
   @@map("motive_driving_periods")
