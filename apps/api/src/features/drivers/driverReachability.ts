@@ -161,3 +161,43 @@ export function formatReachabilityAlert(r: DriverReachabilityReport): Reachabili
 
   return { subject, text, html };
 }
+
+/** ET weekdays (0 = Sunday) on which the reachability half of the watchdog emails. */
+export const DEFAULT_REACHABILITY_ALERT_DAYS: readonly number[] = [1];
+
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+/** Weekday (0 = Sunday) in America/New_York. */
+export function etWeekday(d: Date): number {
+  const name = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short' })
+    .format(d)
+    .toLowerCase();
+  return WEEKDAYS.indexOf(name.slice(0, 3));
+}
+
+/**
+ * Parse a list like "mon" or "mon,thu" into weekday numbers. Unknown names are
+ * dropped; an empty or wholly invalid list falls back to the default so a typo
+ * never silences the check for good.
+ */
+export function parseAlertDays(raw: string | null | undefined): number[] {
+  if (!raw) return [...DEFAULT_REACHABILITY_ALERT_DAYS];
+  const days = raw
+    .split(',')
+    .map((s) => WEEKDAYS.indexOf(s.trim().toLowerCase().slice(0, 3)))
+    .filter((n) => n >= 0);
+  return days.length > 0 ? days : [...DEFAULT_REACHABILITY_ALERT_DAYS];
+}
+
+/**
+ * Whether today's watchdog run should email the unreachable-driver list.
+ *
+ * The list only matters to the weekly send (Tuesday), and the same drivers stay
+ * on it for weeks while someone chases a phone number. Emailing it every
+ * morning trained the reader to ignore the watchdog entirely, including the
+ * cron-overdue half that does need same-day attention. So it goes out once, the
+ * day before the send, with time left to fix a number.
+ */
+export function shouldEmailReachability(now: Date, days: readonly number[] = DEFAULT_REACHABILITY_ALERT_DAYS): boolean {
+  return days.includes(etWeekday(now));
+}

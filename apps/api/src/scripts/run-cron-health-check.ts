@@ -13,7 +13,13 @@
  * required vars, e.g. CLERK_SECRET_KEY, at module load — vars this watchdog cron
  * neither has nor needs).
  *
- * Env: APP_DATABASE_URL, MICROSOFT_GRAPH_*, REPORT_EMAIL_FROM, CRON_ALERT_EMAIL.
+ * Env: APP_DATABASE_URL, MICROSOFT_GRAPH_*, REPORT_EMAIL_FROM, CRON_ALERT_EMAIL,
+ * REACHABILITY_ALERT_DAYS (optional, e.g. "mon" or "mon,thu"; default Monday).
+ *
+ * Cadence: a cron job that is overdue is emailed on any day, because that needs
+ * fixing now. The unreachable-driver list is only emailed on the alert days
+ * (Monday by default, the day before the Tuesday send). Every other day it is
+ * still checked and logged, just not emailed.
  *
  * --at-et-hour gates on Eastern time. Render schedules in UTC, so a fixed time
  * drifts an hour at the clock change, and WHERE this watchdog sits in the
@@ -25,7 +31,12 @@ import { getAppPrisma } from '../lib/prisma.js';
 import { sendMail, type GraphClientConfig } from '../integrations/microsoft/graphClient.js';
 import { evaluateCronHealth, formatCronHealthAlert } from '../features/cronHealth/cronHealth.js';
 import { gatherCronHealthChecks } from '../features/cronHealth/cronHealthData.js';
-import { evaluateDriverReachability, formatReachabilityAlert } from '../features/drivers/driverReachability.js';
+import {
+  evaluateDriverReachability,
+  formatReachabilityAlert,
+  parseAlertDays,
+  shouldEmailReachability,
+} from '../features/drivers/driverReachability.js';
 import { gatherDriverReachability, DEFAULT_LOOKBACK_DAYS } from '../features/drivers/driverReachabilityData.js';
 
 const graphConfig: GraphClientConfig | null = process.env.MICROSOFT_GRAPH_TENANT_ID
@@ -77,16 +88,21 @@ async function main() {
   // Driver reachability: is anyone driving who can never receive a scorecard?
   const { drivers, stalePhoneHolders } = await gatherDriverReachability(prisma, now, DEFAULT_LOOKBACK_DAYS);
   const reach = evaluateDriverReachability(drivers, stalePhoneHolders, DEFAULT_LOOKBACK_DAYS);
-  const reachAlert = formatReachabilityAlert(reach);
+  const reachAlertDays = parseAlertDays(process.env.REACHABILITY_ALERT_DAYS);
+  const reachEmailToday = shouldEmailReachability(now, reachAlertDays);
+  const reachAlert = reachEmailToday ? formatReachabilityAlert(reach) : null;
   console.log(
     `[driverReachability] checked ${reach.driversChecked} working driver(s): ` +
       `${reach.unreachable.length} unreachable, ${reach.stalePhoneHolders.length} phone(s) on a departed driver`,
   );
   for (const u of reach.unreachable) console.log(`[driverReachability] UNREACHABLE ${u.displayName} (${u.reason}, ${u.activeDays}d)`);
+  if (!reachEmailToday && (reach.unreachable.length > 0 || reach.stalePhoneHolders.length > 0)) {
+    console.log('[driverReachability] not an alert day; logged only, not emailed.');
+  }
 
   const cronAlert = formatCronHealthAlert(results, now);
   if (!cronAlert && !reachAlert) {
-    console.log('[cronHealth] all jobs healthy and every working driver reachable. No alert sent.');
+    console.log('[cronHealth] nothing to email today. No alert sent.');
     await prisma.$disconnect();
     return;
   }
