@@ -12,6 +12,7 @@ import { syncWhiparoundDaily } from '../integrations/whiparound/syncService.js';
 import { refreshDieselPrice } from '../lib/eiaFuelPrice.js';
 import { getAppPrisma } from '../lib/prisma.js';
 import { cacheDelPattern } from '../lib/redis.js';
+import { warmPortalCaches } from '../features/cacheWarm/warmPortalCaches.js';
 import { ingestMotiveReportMailbox } from '../features/motiveReport/ingestMailbox.js';
 import { recordTelematicsCronRun } from '../lib/telematicsCronRun.js';
 import { CronJobType } from '../generated/app-client/index.js';
@@ -56,6 +57,8 @@ router.post('/sync-motive', async (req: Request, res: Response) => {
       cacheDelPattern('prod:telematics:*'),
       cacheDelPattern('prod:fleet:*'),
     ]);
+    // Rebuild the Fleet page defaults now, not when the first customer arrives.
+    void warmPortalCaches('after daily sync');
     const allSucceeded = result.errorCount === 0;
     res.status(allSucceeded ? 200 : 207).json({
       success: allSucceeded,
@@ -91,6 +94,8 @@ router.post('/sync-samsara', async (req: Request, res: Response) => {
       cacheDelPattern('prod:telematics:*'),
       cacheDelPattern('prod:fleet:*'),
     ]);
+    // Rebuild the Fleet page defaults now, not when the first customer arrives.
+    void warmPortalCaches('after daily sync');
     const allSucceeded = result.errorCount === 0;
     res.status(allSucceeded ? 200 : 207).json({
       success: allSucceeded,

@@ -8,6 +8,7 @@ import { disconnectRepairDb, isRepairDbAvailable } from './db/repairRepo.js';
 import { disconnectAppDb, isAppDbAvailable } from './db/appRepo.js';
 import { assertRepairDbSafety } from './safety/repairDbSafety.js';
 import { integrationStatus, formatIntegrationStatusLines } from './features/opsStatus/opsStatus.js';
+import { startPortalCacheWarmer } from './features/cacheWarm/warmPortalCaches.js';
 
 // Create Express app
 const app = express();
@@ -25,6 +26,12 @@ app.use(express.json());
 // Request logging
 app.use((req, res, next) => {
   console.log(`${req.method} ${req.path}`);
+  // Flag slow requests with their duration, so a slow page can be traced.
+  const started = Date.now();
+  res.on('finish', () => {
+    const ms = Date.now() - started;
+    if (ms > 3000) console.warn(`[slow] ${req.method} ${req.path} ${res.statusCode} ${ms}ms`);
+  });
   next();
 });
 
@@ -135,6 +142,7 @@ async function startServer() {
 
     app.listen(port, () => {
       console.log(`✓ API server running on http://localhost:${port}`);
+      if (config.nodeEnv === 'production') startPortalCacheWarmer();
       console.log(`✓ Environment: ${config.nodeEnv}`);
       if (config.redisUrl) {
         console.log(`✓ Redis configured (${config.redisUrl.replace(/\/\/.*@/, '//**@')})`);
