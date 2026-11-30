@@ -14,6 +14,7 @@ import { getAppPrisma } from '../../lib/prisma.js';
 import { getRedis } from '../../lib/redis.js';
 import { TelematicsService } from '../../services/telematicsService.js';
 import { buildFleetUnitsList, fleetUnitsCacheKey, FLEET_LIST_TTL } from '../fleet/fleetUnitsList.js';
+import { loadRecipes, newestReportDay, resolveEnd } from './warmRecipes.js';
 
 /** Rebuild an entry once it has less than this long to live. */
 export const REFRESH_AHEAD_SECS = 6 * 60;
@@ -89,25 +90,13 @@ async function warmOrg(clerkOrgId: string, hasTelematics: boolean, now: Date): P
   }
 
   if (hasTelematics) {
-    // Vehicle rows: the Fleet, Scorecard, unit and driver pages ask with no
-    // dates, which the API serves as all history to today.
+    // Defaults a page asks for before anyone has: all-history vehicle rows (the
+    // Fleet, Scorecard, unit and driver pages ask with no dates) and the Fleet
+    // page's This Year driver rows, trimmed to report coverage as the browser does.
     const allHistory = defaultVehicleRange(now);
-    const vehicleKeys = await telematics.utilizationCacheKeys(clerkOrgId, allHistory.startDate, allHistory.endDate);
-    if (needsRefresh(await redis.ttl(vehicleKeys.vehicle))) {
-      await redis.del(vehicleKeys.vehicle);
-      await telematics.getVehicleUtilization(clerkOrgId, allHistory.startDate, allHistory.endDate);
-      rebuilt++;
-    }
-
-    // Driver rows: the Fleet page asks for This Year, trimmed to the report
-    // days held for a report-only customer, exactly as the browser trims it.
+    if (await telematics.warm('vehicle', clerkOrgId, allHistory, REFRESH_AHEAD_SECS)) rebuilt++;
     const range = await clampToReportCoverage(clerkOrgId, defaultFleetRange(now));
-    const driverKeys = await telematics.utilizationCacheKeys(clerkOrgId, range.startDate, range.endDate);
-    if (needsRefresh(await redis.ttl(driverKeys.driver))) {
-      await redis.del(driverKeys.driver);
-      await telematics.getDriverUtilization(clerkOrgId, range.startDate, range.endDate);
-      rebuilt++;
-    }
+    if (await telematics.warm('driver', clerkOrgId, range, REFRESH_AHEAD_SECS)) rebuilt++;
   }
   return rebuilt;
 }
@@ -135,6 +124,23 @@ export async function warmPortalCaches(reason: string): Promise<void> {
         console.error(`[warm] ${org} failed:`, err?.message ?? err);
       }
     }
+    // Everything customers actually asked for in the last week (Scorecard
+    // views, trends, custom ranges), moving dates resolved for today.
+    const today = now.toISOString().slice(0, 10);
+    const coverage = new Map<string, string | null>();
+    for (const r of await loadRecipes()) {
+      if (!orgs.has(r.org)) continue;
+      try {
+        if (!coverage.has(r.org)) coverage.set(r.org, await newestReportDay(r.org));
+        const endDate = resolveEnd(r.endDate, today, coverage.get(r.org) ?? null);
+        if (endDate === null) continue;
+        if (r.startDate && endDate && r.startDate > endDate) continue;
+        if (await telematics.warm(r.kind, r.org, { startDate: r.startDate, endDate, periods: r.periods }, REFRESH_AHEAD_SECS)) rebuilt++;
+      } catch (err: any) {
+        console.error(`[warm] recipe ${r.kind} ${r.org} failed:`, err?.message ?? err);
+      }
+    }
+
     if (rebuilt > 0) console.log(`[warm] ${reason}: rebuilt ${rebuilt} entries for ${orgs.size} orgs in ${Date.now() - started}ms`);
   } catch (err: any) {
     console.error('[warm] pass failed:', err?.message ?? err);

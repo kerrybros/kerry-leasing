@@ -13,6 +13,7 @@ import { Router } from 'express';
 import { clerkAuthMiddleware, requireOrg, AuthRequest } from '../middleware/auth.js';
 import { TelematicsService } from '../services/telematicsService.js';
 import { encodeVehicleRows } from '../features/fleet/compactUtilization.js';
+import { rememberRead } from '../features/cacheWarm/warmRecipes.js';
 import { getAppPrisma } from '../lib/prisma.js';
 import { loadExcludedMotiveDriverIds } from '../features/drivers/excludedDrivers.js';
 
@@ -49,6 +50,7 @@ router.get(
 
       const orgId = req.auth!.orgId!;
       const result = await telematicsService.getVehicleUtilization(orgId, startDate, endDate);
+      rememberRead({ kind: 'vehicle', org: orgId, startDate, endDate });
 
       res.setHeader('Cache-Control', 'private, max-age=3600');
       res.setHeader('Vary', 'Authorization');
@@ -92,6 +94,7 @@ router.get(
 
       const orgId = req.auth!.orgId!;
       const result = await telematicsService.getDriverUtilization(orgId, startDate, endDate);
+      rememberRead({ kind: 'driver', org: orgId, startDate, endDate });
       const excluded = await loadExcludedMotiveDriverIds(getAppPrisma(), orgId);
       // Build a new response — never mutate the (possibly cached) object.
       const payload = excluded.size > 0
@@ -136,6 +139,7 @@ router.get(
 
       const orgId = req.auth!.orgId!;
       const result = await telematicsService.getDriverScorecard(orgId, startDate, endDate);
+      rememberRead({ kind: 'scorecard', org: orgId, startDate, endDate });
       const excluded = await loadExcludedMotiveDriverIds(getAppPrisma(), orgId);
       // Build a new response — never mutate the (possibly cached) object.
       // Re-rank so the filtered leaderboard stays dense (1, 2, 3, …).
@@ -189,6 +193,7 @@ router.post(
 
       const orgId = req.auth!.orgId!;
       const result = await telematicsService.getDriverSafetyByPeriod(orgId, periods);
+      rememberRead({ kind: 'safety', org: orgId, periods });
 
       res.setHeader('Cache-Control', 'private, max-age=300');
       res.setHeader('Vary', 'Authorization');

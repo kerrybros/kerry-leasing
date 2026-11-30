@@ -139,3 +139,26 @@ export async function cacheDelPattern(pattern: string): Promise<void> {
     console.error(`[Redis] Pattern delete error for "${pattern}":`, err.message);
   }
 }
+
+/**
+ * Rebuilds a cache entry only when it is missing or has less than
+ * `refreshBelowSecs` to live, without reading it otherwise. Used by the cache
+ * warmer so a check costs one TTL call, not a multi-MB read. Returns true when
+ * it rebuilt.
+ */
+export async function cacheRefreshIfStale<T>(
+  key: string,
+  ttlSecs: number,
+  loader: () => Promise<T>,
+  refreshBelowSecs: number
+): Promise<boolean> {
+  const redis = getRedis();
+  if (!redis) return false;
+  const ttl = await redis.ttl(key);
+  // -1 = no expiry (never ours to touch); a healthy entry has plenty of life left.
+  if (ttl === -1 || ttl >= refreshBelowSecs) return false;
+  const json = JSON.stringify(await loader());
+  if (json.length / (1024 * 1024) > 10) return false;
+  await redis.setex(key, ttlSecs, json);
+  return true;
+}
