@@ -357,7 +357,7 @@ export default function DriverDetailPage() {
         <KpiCard label="Est. Fuel Cost" value={`$${Math.round(kpis.totalFuel * dieselPrice).toLocaleString()}`} />
         {hardEvents !== null && (
           <KpiCard
-            label="Hard Events"
+            label="Safety Events"
             value={hardEvents}
             variant={hardEvents > 10 ? 'error' : hardEvents > 5 ? 'warning' : 'default'}
           />
@@ -568,10 +568,10 @@ export default function DriverDetailPage() {
                     <div className="text-xs text-muted-foreground mt-1 uppercase tracking-wide">Total</div>
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    {hardEvents === 0 && 'No hard events recorded for this driver in the selected period.'}
-                    {hardEvents > 0 && hardEvents <= 5 && 'Low hard event count — good driving behavior.'}
-                    {hardEvents > 5 && hardEvents <= 10 && 'Moderate hard events. Consider a coaching conversation.'}
-                    {hardEvents > 10 && 'High hard event count. Safety coaching is recommended.'}
+                    {hardEvents === 0 && 'No safety events recorded for this driver in the selected period.'}
+                    {hardEvents > 0 && hardEvents <= 5 && 'Few safety events: good driving behavior.'}
+                    {hardEvents > 5 && hardEvents <= 10 && 'A moderate number of safety events. Consider a coaching conversation.'}
+                    {hardEvents > 10 && 'Many safety events. Safety coaching is recommended.'}
                   </div>
                 </div>
                 {hardEventBreakdown && (
