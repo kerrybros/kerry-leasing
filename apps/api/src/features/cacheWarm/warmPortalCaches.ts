@@ -30,6 +30,44 @@ export function defaultFleetRange(now: Date): { startDate: string; endDate: stri
   return { startDate: `${endDate.slice(0, 4)}-01-01`, endDate };
 }
 
+/** The range the API serves when a page asks for vehicle rows with no dates. */
+export function defaultVehicleRange(now: Date): { startDate: string; endDate: string } {
+  return { startDate: '2020-01-01', endDate: now.toISOString().slice(0, 10) };
+}
+
+/**
+ * Same rule as the browser's clampToReportCoverage (web/lib/reportWindow.ts):
+ * a report-only customer's range is kept inside the report days we hold.
+ */
+export function clampRange(
+  range: { startDate: string; endDate: string },
+  bounds: { requireReportBacked: boolean; from: string | null; through: string | null },
+): { startDate: string; endDate: string } {
+  if (!bounds.requireReportBacked || !bounds.from || !bounds.through) return range;
+  let s = range.startDate < bounds.from ? bounds.from : range.startDate;
+  const e = range.endDate > bounds.through ? bounds.through : range.endDate;
+  if (s > e) s = e;
+  return { startDate: s, endDate: e };
+}
+
+async function clampToReportCoverage(
+  clerkOrgId: string,
+  range: { startDate: string; endDate: string },
+): Promise<{ startDate: string; endDate: string }> {
+  const prisma = getAppPrisma();
+  const reportDay = { clerkOrgId, granularity: 'DAY' as const, status: { in: ['ACCEPTED' as const, 'UNVERIFIED' as const] } };
+  const [settings, newest, oldest] = await Promise.all([
+    prisma.organizationSettings.findUnique({ where: { clerkOrgId }, select: { requireReportBackedDriverData: true } }),
+    prisma.motiveReportIngest.findFirst({ where: reportDay, orderBy: { windowStart: 'desc' }, select: { windowStart: true } }),
+    prisma.motiveReportIngest.findFirst({ where: reportDay, orderBy: { windowStart: 'asc' }, select: { windowStart: true } }),
+  ]);
+  return clampRange(range, {
+    requireReportBacked: settings?.requireReportBackedDriverData ?? false,
+    from: oldest?.windowStart ?? null,
+    through: newest?.windowStart ?? null,
+  });
+}
+
 /** True when an entry is missing (-2), has no expiry (-1 never), or is about to expire. */
 export function needsRefresh(ttlSecs: number): boolean {
   return ttlSecs === -2 || (ttlSecs >= 0 && ttlSecs < REFRESH_AHEAD_SECS);
@@ -51,18 +89,23 @@ async function warmOrg(clerkOrgId: string, hasTelematics: boolean, now: Date): P
   }
 
   if (hasTelematics) {
-    const { startDate, endDate } = defaultFleetRange(now);
-    const keys = await telematics.utilizationCacheKeys(clerkOrgId, startDate, endDate);
-    // Telematics entries live 26 hours and are cleared by the sync, so "missing"
-    // is the case that matters; drop the stale copy first so the get rebuilds it.
-    if (needsRefresh(await redis.ttl(keys.vehicle))) {
-      await redis.del(keys.vehicle);
-      await telematics.getVehicleUtilization(clerkOrgId, startDate, endDate);
+    // Vehicle rows: the Fleet, Scorecard, unit and driver pages ask with no
+    // dates, which the API serves as all history to today.
+    const allHistory = defaultVehicleRange(now);
+    const vehicleKeys = await telematics.utilizationCacheKeys(clerkOrgId, allHistory.startDate, allHistory.endDate);
+    if (needsRefresh(await redis.ttl(vehicleKeys.vehicle))) {
+      await redis.del(vehicleKeys.vehicle);
+      await telematics.getVehicleUtilization(clerkOrgId, allHistory.startDate, allHistory.endDate);
       rebuilt++;
     }
-    if (needsRefresh(await redis.ttl(keys.driver))) {
-      await redis.del(keys.driver);
-      await telematics.getDriverUtilization(clerkOrgId, startDate, endDate);
+
+    // Driver rows: the Fleet page asks for This Year, trimmed to the report
+    // days held for a report-only customer, exactly as the browser trims it.
+    const range = await clampToReportCoverage(clerkOrgId, defaultFleetRange(now));
+    const driverKeys = await telematics.utilizationCacheKeys(clerkOrgId, range.startDate, range.endDate);
+    if (needsRefresh(await redis.ttl(driverKeys.driver))) {
+      await redis.del(driverKeys.driver);
+      await telematics.getDriverUtilization(clerkOrgId, range.startDate, range.endDate);
       rebuilt++;
     }
   }

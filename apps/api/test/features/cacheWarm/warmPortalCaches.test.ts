@@ -33,3 +33,25 @@ describe('needsRefresh', () => {
     expect(needsRefresh(-1)).toBe(false);
   });
 });
+
+const { defaultVehicleRange, clampRange } = await import('../../../src/features/cacheWarm/warmPortalCaches.js');
+
+describe('defaultVehicleRange', () => {
+  it('matches the route default for a request with no dates', () => {
+    expect(defaultVehicleRange(new Date('2026-11-30T15:00:00Z'))).toEqual({ startDate: '2020-01-01', endDate: '2026-11-30' });
+  });
+});
+
+describe('clampRange', () => {
+  it('trims a report-only customer to the report days, like the browser', () => {
+    const b = { requireReportBacked: true, from: '2026-02-01', through: '2026-11-29' };
+    expect(clampRange({ startDate: '2026-01-01', endDate: '2026-11-30' }, b)).toEqual({ startDate: '2026-02-01', endDate: '2026-11-29' });
+    expect(clampRange({ startDate: '2027-01-01', endDate: '2027-01-02' }, b)).toEqual({ startDate: '2026-11-29', endDate: '2026-11-29' });
+  });
+
+  it('leaves everyone else alone', () => {
+    const r = { startDate: '2026-01-01', endDate: '2026-11-30' };
+    expect(clampRange(r, { requireReportBacked: false, from: '2026-02-01', through: '2026-11-29' })).toEqual(r);
+    expect(clampRange(r, { requireReportBacked: true, from: null, through: null })).toEqual(r);
+  });
+});

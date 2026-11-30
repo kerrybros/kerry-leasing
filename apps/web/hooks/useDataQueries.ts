@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { decodeVehicleRows, isCompactVehicleUtilization, type CompactVehicleUtilization } from '@/lib/compactUtilization';
 import { useOrganization } from '@clerk/nextjs';
 import { useApiClient } from './useApiClient';
 import type { RepairUnitSummary } from '@/features/fleet/components/RepairBreakdown';
@@ -368,11 +369,12 @@ export function useVehicleUtilizationQuery(
       const params = new URLSearchParams();
       if (startDate) params.set('startDate', startDate);
       if (endDate) params.set('endDate', endDate);
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const resp = await api.get<{ data: VehicleUtilization[] }>(
-        `/telematics/normalized/vehicle-utilization${qs}`
+      // Compact form: about a third of the bytes, decoded to the same rows.
+      params.set('format', 'compact');
+      const resp = await api.get<{ data: VehicleUtilization[] } | CompactVehicleUtilization>(
+        `/telematics/normalized/vehicle-utilization?${params.toString()}`
       );
-      return resp.data;
+      return isCompactVehicleUtilization(resp) ? decodeVehicleRows(resp) : resp.data;
     },
     enabled: !!organization?.id,
   });
