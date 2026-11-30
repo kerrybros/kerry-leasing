@@ -30,7 +30,7 @@ app.use((req, res, next) => {
   const started = Date.now();
   res.on('finish', () => {
     const ms = Date.now() - started;
-    if (ms > 3000) console.warn(`[slow] ${req.method} ${req.path} ${res.statusCode} ${ms}ms`);
+    if (ms > 3000) console.warn(`[slow] ${req.method} ${req.originalUrl.split('?')[0]} ${res.statusCode} ${ms}ms`);
   });
   next();
 });

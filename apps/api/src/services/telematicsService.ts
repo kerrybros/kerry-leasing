@@ -12,7 +12,7 @@
 
 import { getAppPrisma } from '../lib/prisma.js';
 import { TelematicsProvider } from '../telematics/types.js';
-import { cacheGetOrSet } from '../lib/redis.js';
+import { cacheGetOrSet, cacheRefreshIfStale } from '../lib/redis.js';
 import { config } from '../config.js';
 import { SAFETY_EVENT_WEIGHTS, weightedEventTotal, safetyScoreFromRate, type NormalizedSafetyEvent } from './safetyScore.js';
 import { SCORED_ROWS_ONLY } from '../lib/motiveSafetyScore.js';
@@ -54,24 +54,78 @@ export class TelematicsService {
     startDate: string,
     endDate: string
   ): Promise<NormalizedVehicleResponse> {
-    const env = config.nodeEnv === 'production' ? 'prod' : 'dev';
-    const key = `${env}:telematics:vehicle:${orgId}:${startDate}:${endDate}`;
-    return cacheGetOrSet(key, CACHE_TTL_SECS, () =>
+    return cacheGetOrSet(this.vehicleKey(orgId, startDate, endDate), CACHE_TTL_SECS, () =>
       this._fetchVehicleUtilization(orgId, startDate, endDate)
     );
   }
 
-  /**
-   * Cache keys for one org and range, matching getVehicleUtilization and
-   * getDriverUtilization exactly, so the warmer can check what already exists.
-   */
-  async utilizationCacheKeys(orgId: string, startDate: string, endDate: string): Promise<{ vehicle: string; driver: string }> {
-    const env = config.nodeEnv === 'production' ? 'prod' : 'dev';
+  // ---------------------------------------------------------------------------
+  // Cache keys. One builder per cached read, shared by the read and the warmer
+  // so the warmer can never check or rebuild a key the pages do not use.
+  // ---------------------------------------------------------------------------
+
+  private env(): string {
+    return config.nodeEnv === 'production' ? 'prod' : 'dev';
+  }
+
+  vehicleKey(orgId: string, startDate: string, endDate: string): string {
+    return `${this.env()}:telematics:vehicle:${orgId}:${startDate}:${endDate}`;
+  }
+
+  async driverKey(orgId: string, startDate: string, endDate: string): Promise<string> {
     const reportToken = await latestReportIngestToken(orgId);
-    return {
-      vehicle: `${env}:telematics:vehicle:${orgId}:${startDate}:${endDate}`,
-      driver: `${env}:telematics:driver:${orgId}:${startDate}:${endDate}:r${reportToken}`,
-    };
+    return `${this.env()}:telematics:driver:${orgId}:${startDate}:${endDate}:r${reportToken}`;
+  }
+
+  async scorecardKey(orgId: string, startDate: string, endDate: string): Promise<string> {
+    // Provider in the key so a provider switch in admin cannot serve the other's
+    // card; the latest report ingest in it so a fresh report replaces an older card.
+    const provider = await this.resolveProvider(orgId);
+    const reportToken = provider === TelematicsProvider.MOTIVE ? await latestReportIngestToken(orgId) : 'na';
+    return `${this.env()}:telematics:scorecard:${provider ?? 'none'}:${orgId}:${startDate}:${endDate}:r${reportToken}`;
+  }
+
+  /** Null when the org has no provider, which the read answers with {}. */
+  async safetyByPeriodKey(
+    orgId: string,
+    periods: { key: string; startDate: string; endDate: string }[]
+  ): Promise<string | null> {
+    const provider = await this.resolveProvider(orgId);
+    if (provider !== TelematicsProvider.MOTIVE && provider !== TelematicsProvider.SAMSARA) return null;
+    const keysSig = periods.map(p => `${p.key}:${p.startDate}:${p.endDate}`).sort().join(',');
+    return `${this.env()}:telematics:safetybyperiod:${provider}:${orgId}:${keysSig}`;
+  }
+
+  /** Cache keys for one org and range (kept for the warmer's default entries). */
+  async utilizationCacheKeys(orgId: string, startDate: string, endDate: string): Promise<{ vehicle: string; driver: string }> {
+    return { vehicle: this.vehicleKey(orgId, startDate, endDate), driver: await this.driverKey(orgId, startDate, endDate) };
+  }
+
+  /**
+   * Rebuild one cached read if it is missing or about to expire. Each `kind`
+   * maps to the same key and loader its read uses. Returns true when rebuilt.
+   */
+  async warm(
+    kind: 'vehicle' | 'driver' | 'scorecard' | 'safety',
+    orgId: string,
+    args: { startDate?: string; endDate?: string; periods?: { key: string; startDate: string; endDate: string }[] },
+    refreshBelowSecs: number
+  ): Promise<boolean> {
+    const s = args.startDate ?? '', e = args.endDate ?? '';
+    switch (kind) {
+      case 'vehicle':
+        return cacheRefreshIfStale(this.vehicleKey(orgId, s, e), CACHE_TTL_SECS, () => this._fetchVehicleUtilization(orgId, s, e), refreshBelowSecs);
+      case 'driver':
+        return cacheRefreshIfStale(await this.driverKey(orgId, s, e), CACHE_TTL_SECS, () => this._fetchDriverUtilization(orgId, s, e), refreshBelowSecs);
+      case 'scorecard':
+        return cacheRefreshIfStale(await this.scorecardKey(orgId, s, e), CACHE_TTL_SECS, () => this._fetchDriverScorecard(orgId, s, e), refreshBelowSecs);
+      case 'safety': {
+        const periods = args.periods ?? [];
+        const key = periods.length ? await this.safetyByPeriodKey(orgId, periods) : null;
+        if (!key) return false;
+        return cacheRefreshIfStale(key, CACHE_TTL_SECS, () => this._fetchDriverSafetyByPeriod(orgId, periods), refreshBelowSecs);
+      }
+    }
   }
 
   private async _fetchVehicleUtilization(
@@ -103,10 +157,7 @@ export class TelematicsService {
     startDate: string,
     endDate: string
   ): Promise<NormalizedDriverResponse> {
-    const env = config.nodeEnv === 'production' ? 'prod' : 'dev';
-    const reportToken = await latestReportIngestToken(orgId);
-    const key = `${env}:telematics:driver:${orgId}:${startDate}:${endDate}:r${reportToken}`;
-    return cacheGetOrSet(key, CACHE_TTL_SECS, () =>
+    return cacheGetOrSet(await this.driverKey(orgId, startDate, endDate), CACHE_TTL_SECS, () =>
       this._fetchDriverUtilization(orgId, startDate, endDate)
     );
   }
@@ -427,13 +478,7 @@ export class TelematicsService {
     // Resolve provider here so the cache key disambiguates Motive vs Samsara
     // results — otherwise a provider switch in admin can serve stale data for
     // up to CACHE_TTL_SECS.
-    const provider = await this.resolveProvider(orgId);
-    const env = config.nodeEnv === 'production' ? 'prod' : 'dev';
-    // A freshly ingested Motive report must not serve a stale API-based card
-    // for up to CACHE_TTL_SECS, so the latest ingest timestamp is in the key.
-    const reportToken = provider === TelematicsProvider.MOTIVE ? await latestReportIngestToken(orgId) : 'na';
-    const key = `${env}:telematics:scorecard:${provider ?? 'none'}:${orgId}:${startDate}:${endDate}:r${reportToken}`;
-    return cacheGetOrSet(key, CACHE_TTL_SECS, () =>
+    return cacheGetOrSet(await this.scorecardKey(orgId, startDate, endDate), CACHE_TTL_SECS, () =>
       this._fetchDriverScorecard(orgId, startDate, endDate)
     );
   }
@@ -819,12 +864,17 @@ export class TelematicsService {
     if (periods.length === 0) return {};
     // Resolve provider up-front so it can be in the cache key — otherwise
     // a provider switch returns stale per-period data for up to CACHE_TTL_SECS.
+    const cacheKey = await this.safetyByPeriodKey(orgId, periods);
+    if (!cacheKey) return {};
+    return cacheGetOrSet(cacheKey, CACHE_TTL_SECS, () => this._fetchDriverSafetyByPeriod(orgId, periods));
+  }
+
+  private async _fetchDriverSafetyByPeriod(
+    orgId: string,
+    periods: { key: string; startDate: string; endDate: string }[]
+  ): Promise<Record<string, Record<number, number>>> {
     const provider = await this.resolveProvider(orgId);
-    if (provider !== TelematicsProvider.MOTIVE && provider !== TelematicsProvider.SAMSARA) return {};
-    const env = config.nodeEnv === 'production' ? 'prod' : 'dev';
-    const keysSig = periods.map(p => `${p.key}:${p.startDate}:${p.endDate}`).sort().join(',');
-    const cacheKey = `${env}:telematics:safetybyperiod:${provider}:${orgId}:${keysSig}`;
-    return cacheGetOrSet(cacheKey, CACHE_TTL_SECS, async () => {
+    {
       const appPrisma = getAppPrisma();
 
       const minStart = periods.reduce((m, p) => (p.startDate < m ? p.startDate : m), periods[0].startDate);
@@ -903,7 +953,7 @@ export class TelematicsService {
         out[per.key] = map;
       }
       return out;
-    });
+    }
   }
 
   // ---------------------------------------------------------------------------
