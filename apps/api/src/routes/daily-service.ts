@@ -13,7 +13,7 @@ import { Router } from 'express';
 import ExcelJS from 'exceljs';
 import { clerkAuthMiddleware, AuthRequest } from '../middleware/auth.js';
 import { config } from '../config.js';
-import { getDriveItemContent } from '../integrations/microsoft/graphClient.js';
+import { getDriveItemContent, getDriveItemContentTag } from '../integrations/microsoft/graphClient.js';
 
 const router = Router();
 
@@ -49,7 +49,13 @@ interface WorkbookResponse {
 
 const CACHE_TTL_MS = 30_000;
 
-let cache: { at: number; data: WorkbookResponse } | null = null;
+// `tag` is the file's content tag when it was parsed. Every open Service Log
+// page polls once a minute, and parsing the workbook holds the server's only
+// thread for up to a second or more, stalling every other customer's request.
+// So once the copy is 30s old we ask Graph whether the file changed (a small
+// metadata call) and only download and parse it again when it did.
+let cache: { at: number; tag: string | null; data: WorkbookResponse } | null = null;
+let inFlight: Promise<WorkbookResponse> | null = null;
 
 // ---------------------------------------------------------------------------
 // Format extraction
@@ -306,8 +312,17 @@ router.get('/workbook', clerkAuthMiddleware, async (_req: AuthRequest, res) => {
   }
 
   try {
-    const data = await fetchWorkbook();
-    cache = { at: now, data };
+    const graph = config.microsoftGraph;
+    const itemId = config.dailyServiceWorkbookItemId;
+    const tag = await getDriveItemContentTag(graph, itemId).catch(() => null);
+    if (cache && tag && tag === cache.tag) {
+      cache.at = now; // unchanged: keep the parsed copy
+      return res.json({ ...cache.data, cached: true });
+    }
+    // One parse at a time, however many pages poll at once.
+    inFlight ??= fetchWorkbook().finally(() => { inFlight = null; });
+    const data = await inFlight;
+    cache = { at: now, tag, data };
     res.json({ ...data, cached: false });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
