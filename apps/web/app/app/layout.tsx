@@ -4,6 +4,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 're
 import { UserButton, OrganizationSwitcher, useOrganization } from '@clerk/nextjs';
 import { isWolverineClerkOrg } from '@/lib/wolverineOrgs';
 import { LastActiveOrgSync } from '@/components/LastActiveOrgSync';
+import { PageViewTracker } from '@/components/PageViewTracker';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { OrgBrandTheme } from '@/components/OrgBrandTheme';
 import Link from 'next/link';
@@ -22,7 +23,7 @@ import {
   SidebarMenuItem,
   SidebarProvider,
 } from '@/components/ui/sidebar';
-import { Truck, Settings, Users, Building2, Activity, ClipboardCheck, Map, KeyRound, Lock, FileSpreadsheet } from 'lucide-react';
+import { Truck, Settings, Users, Building2, Activity, BarChart3, ClipboardCheck, Map, KeyRound, Lock, FileSpreadsheet } from 'lucide-react';
 
 const defaultOrgSettings = {
   tracksDrivers: true,
@@ -144,6 +145,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       style={{ "--sidebar-width": "10rem" } as React.CSSProperties}
     >
       <LastActiveOrgSync />
+      <PageViewTracker />
       <OrgBrandTheme />
       <Sidebar collapsible="none">
         {/* Logo */}
@@ -199,7 +201,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                   <SidebarMenuItem>
                     <SidebarMenuButton
                       render={<Link href="/app/admin/overview" />}
-                      isActive={!!pathname?.includes('/admin') && !pathname?.includes('/admin/customers')}
+                      isActive={!!pathname?.includes('/admin') && !pathname?.includes('/admin/customers') && !pathname?.includes('/admin/usage')}
                     >
                       <Settings />
                       <span>Admin</span>
@@ -221,6 +223,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                     >
                       <Activity />
                       <span>Cron Health</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      render={<Link href="/app/admin/usage" />}
+                      isActive={!!pathname?.includes('/admin/usage')}
+                    >
+                      <BarChart3 />
+                      <span>Usage</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 </SidebarMenu>

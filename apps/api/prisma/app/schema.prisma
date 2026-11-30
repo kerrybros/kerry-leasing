@@ -1260,6 +1260,10 @@ model DriverWeeklyReportSent {
   kpiSnapshot      Json            @map("kpi_snapshot") // frozen render data: weekly + 4wk trend + rank + tier + tips
   bodyPreview      String?         @map("body_preview")
   isTest           Boolean         @default(false) @map("is_test")
+  // Report-link opens by a person (link-preview bots are filtered out).
+  openCount        Int             @default(0) @map("open_count")
+  firstOpenedAt    DateTime?       @map("first_opened_at")
+  lastOpenedAt     DateTime?       @map("last_opened_at")
   createdAt        DateTime        @default(now()) @map("created_at")
 
   @@unique([clerkOrgId, driverContactId, weekStartDate, channel], map: "driver_weekly_reports_sent_org_driver_week_channel_key")
@@ -1325,4 +1329,19 @@ model WhiparoundDefect {
   @@index([clerkOrgId, status])
   @@index([clerkOrgId, defectCreatedAt(sort: Desc)])
   @@map("whiparound_defects")
+}
+
+// One row per portal page a signed-in user opens. Answers "does anyone
+// actually use the portal?" on the admin Usage page.
+model PortalPageView {
+  id          String   @id @default(cuid())
+  clerkUserId String   @map("clerk_user_id")
+  clerkOrgId  String?  @map("clerk_org_id") // app DB org id (dev-mapped), null with no active org
+  role        String // internal | external, as the auth middleware resolved it
+  path        String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([clerkUserId, createdAt])
+  @@map("portal_page_views")
 }

@@ -8,6 +8,7 @@
 
 import { Router, Request, Response } from 'express';
 import { getAppPrisma } from '../lib/prisma.js';
+import { isLinkPreviewBot } from '../features/usage/usage.js';
 
 const router = Router();
 
@@ -36,6 +37,19 @@ router.get('/:token', async (req: Request, res: Response) => {
     if (!row) return res.status(404).json({ error: 'Not Found' });
     if (row.tokenExpiresAt.getTime() < Date.now()) {
       return res.status(410).json({ error: 'Gone', message: 'This report link has expired.' });
+    }
+
+    // Count the open. The web page fetches this server-side, so it forwards
+    // the viewer's user agent; preview bots and test sends are not opens.
+    // Fire and forget: the driver's page never waits on this write.
+    const viewerUa = req.header('x-viewer-ua');
+    if (!row.isTest && !isLinkPreviewBot(viewerUa)) {
+      prisma.$executeRaw`
+        UPDATE driver_weekly_reports_sent
+        SET open_count = open_count + 1,
+            last_opened_at = now(),
+            first_opened_at = COALESCE(first_opened_at, now())
+        WHERE id = ${row.id}`.catch((err: unknown) => console.error('report open count failed', err));
     }
 
     res.json({

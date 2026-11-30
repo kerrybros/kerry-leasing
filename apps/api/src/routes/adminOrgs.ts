@@ -27,6 +27,7 @@ import { integrationStatus } from '../features/opsStatus/opsStatus.js';
 import { resolveOrgNames } from '../lib/mapOrgId.js';
 import { evaluateCronHealth } from '../features/cronHealth/cronHealth.js';
 import { gatherCronHealthChecks } from '../features/cronHealth/cronHealthData.js';
+import { summarizeUsage, USAGE_TRACKING_SINCE, type UsageUser } from '../features/usage/usage.js';
 
 
 /** Clerk org name by id; throws when Clerk does not know the id. */
@@ -645,6 +646,79 @@ router.get('/cron-runs', async (req: AuthRequest, res) => {
 
     res.json({ timestamp: new Date().toISOString(), runs: enriched });
   } catch (error: any) {
+    res.status(500).json({ error: 'Internal server error', message: error.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// GET /admin/orgs/usage
+// Who uses the portal, and do drivers open their weekly report links.
+// Clerk supplies every user, their orgs and last sign-in (history from before
+// tracking began); portal_page_views supplies page-level activity.
+// ---------------------------------------------------------------------------
+router.get('/usage', async (_req: AuthRequest, res) => {
+  try {
+    const now = new Date();
+    const prisma = getAppPrisma();
+
+    const [userList, orgList] = await Promise.all([
+      clerk.users.getUserList({ limit: 500 }),
+      clerk.organizations.getOrganizationList({ limit: 100 }),
+    ]);
+    const orgsByUser = new Map<string, string[]>();
+    const staff = new Set<string>();
+    for (const org of orgList.data) {
+      const members = await clerk.organizations.getOrganizationMembershipList({ organizationId: org.id, limit: 500 });
+      for (const m of members.data) {
+        const uid = m.publicUserData?.userId;
+        if (!uid) continue;
+        orgsByUser.set(uid, [...(orgsByUser.get(uid) ?? []), org.name]);
+        // Same rule as the auth middleware: an org admin is Kerry staff.
+        if (m.role === 'org:admin' || m.role === 'admin') staff.add(uid);
+      }
+    }
+
+    const users: UsageUser[] = userList.data.map(u => ({
+      userId: u.id,
+      email: u.primaryEmailAddress?.emailAddress ?? u.emailAddresses[0]?.emailAddress ?? '',
+      name: [u.firstName, u.lastName].filter(Boolean).join(' '),
+      orgs: (orgsByUser.get(u.id) ?? []).sort(),
+      isStaff: staff.has(u.id),
+      lastSignInAt: u.lastSignInAt ? new Date(u.lastSignInAt) : null,
+      clerkLastActiveAt: u.lastActiveAt ? new Date(u.lastActiveAt) : null,
+    }));
+
+    const views = await prisma.portalPageView.findMany({
+      where: { createdAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } },
+      select: { clerkUserId: true, path: true, createdAt: true },
+    });
+    const rows = summarizeUsage(users, views, now);
+
+    const reportWeeks = await prisma.$queryRaw<Array<{ week: string; sentAt: Date; sent: bigint; opened: bigint }>>`
+      SELECT week_start_date AS week,
+             MIN(sent_at) AS "sentAt",
+             COUNT(*) AS sent,
+             COUNT(*) FILTER (WHERE open_count > 0) AS opened
+      FROM driver_weekly_reports_sent
+      WHERE NOT is_test AND status IN ('SENT', 'DELIVERED')
+      GROUP BY week_start_date
+      ORDER BY week_start_date DESC
+      LIMIT 8`;
+
+    res.json({
+      timestamp: now.toISOString(),
+      trackingSince: USAGE_TRACKING_SINCE,
+      users: rows,
+      reportWeeks: reportWeeks.map(w => ({
+        week: w.week,
+        sent: Number(w.sent),
+        opened: Number(w.opened),
+        // Sent before opens were counted, so a 0 here means "unknown", not "nobody".
+        tracked: w.sentAt.toISOString().slice(0, 10) >= USAGE_TRACKING_SINCE,
+      })),
+    });
+  } catch (error: any) {
+    console.error('admin usage error', error);
     res.status(500).json({ error: 'Internal server error', message: error.message });
   }
 });
