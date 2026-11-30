@@ -12,6 +12,7 @@
 import { Router } from 'express';
 import { clerkAuthMiddleware, requireOrg, AuthRequest } from '../middleware/auth.js';
 import { TelematicsService } from '../services/telematicsService.js';
+import { encodeVehicleRows } from '../features/fleet/compactUtilization.js';
 import { getAppPrisma } from '../lib/prisma.js';
 import { loadExcludedMotiveDriverIds } from '../features/drivers/excludedDrivers.js';
 
@@ -51,6 +52,10 @@ router.get(
 
       res.setHeader('Cache-Control', 'private, max-age=3600');
       res.setHeader('Vary', 'Authorization');
+      // The browser asks for the compact form; anything else gets the plain rows.
+      if (req.query.format === 'compact') {
+        return res.json({ provider: result.provider, ...encodeVehicleRows(result.data) });
+      }
       res.json(result);
     } catch (error) {
       console.error('[Normalized] Error fetching vehicle utilization:', error);
