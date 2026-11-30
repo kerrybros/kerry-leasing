@@ -102,3 +102,21 @@ export function summarizeUsage(users: UsageUser[], views: UsageView[], now: Date
 
 /** Tracking went live on this day; nothing before it was recorded. */
 export const USAGE_TRACKING_SINCE = '2026-11-30';
+
+const STAFF_DOMAIN = '@kerrybros.com';
+
+/**
+ * Kerry addresses that a customer signs in with, so their activity is customer
+ * activity. qualitymeats@ is the Quality Meats team's shared login.
+ */
+const CUSTOMER_LOGINS_ON_STAFF_DOMAIN = new Set(['qualitymeats@kerrybros.com']);
+
+/**
+ * Kerry staff, as opposed to a customer. Most staff are plain org members, so
+ * the org role alone misses them; the email domain is the reliable signal.
+ */
+export function isKerryStaff(email: string, isOrgAdmin: boolean): boolean {
+  const e = email.trim().toLowerCase();
+  if (CUSTOMER_LOGINS_ON_STAFF_DOMAIN.has(e)) return false;
+  return isOrgAdmin || e.endsWith(STAFF_DOMAIN);
+}

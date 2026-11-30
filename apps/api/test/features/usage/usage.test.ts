@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeTrackedPath, isLinkPreviewBot, summarizeUsage, type UsageUser } from '../../../src/features/usage/usage.js';
+import { normalizeTrackedPath, isLinkPreviewBot, summarizeUsage, isKerryStaff, type UsageUser } from '../../../src/features/usage/usage.js';
 
 describe('normalizeTrackedPath', () => {
   it('keeps portal paths and drops query, hash and trailing slash', () => {
@@ -74,5 +74,19 @@ describe('summarizeUsage', () => {
     expect(rows[1].views30d).toBe(0);
     expect(rows[2].lastSeenAt).toBeNull();
     expect(rows[2].topPage).toBeNull();
+  });
+});
+
+describe('isKerryStaff', () => {
+  it('treats Kerry addresses and org admins as staff', () => {
+    expect(isKerryStaff('tom@kerrybros.com', false)).toBe(true);
+    expect(isKerryStaff('Frankie@KerryBros.com', false)).toBe(true);
+    expect(isKerryStaff('owner@example.com', true)).toBe(true);
+  });
+
+  it('treats customer addresses and the shared customer login as customers', () => {
+    expect(isKerryStaff('dispatch@wolverinepacking.com', false)).toBe(false);
+    expect(isKerryStaff('someone@gmail.com', false)).toBe(false);
+    expect(isKerryStaff('qualitymeats@kerrybros.com', false)).toBe(false);
   });
 });
