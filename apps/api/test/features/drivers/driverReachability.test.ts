@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   reasonFor,
+  etWeekday,
+  parseAlertDays,
+  shouldEmailReachability,
   evaluateDriverReachability,
   formatReachabilityAlert,
   type DriverReachabilityInput,
@@ -93,5 +96,37 @@ describe('formatReachabilityAlert', () => {
     expect(alert.subject).toContain('1 driver');
     expect(alert.text).toContain('Jamie Shell');
     expect(alert.text).toContain('Dominic Ricci');
+  });
+});
+
+describe('reachability alert cadence', () => {
+  // 2026-11-30 is a Monday. 10:30 UTC is 05:30 ET, 11:30 UTC is 06:30 ET.
+  const mondayMorning = new Date('2026-11-30T11:30:00Z');
+  const tuesdayMorning = new Date('2026-12-01T11:30:00Z');
+  const mondayLateEt = new Date('2026-12-01T03:30:00Z');
+
+  it('emails on Monday by default', () => {
+    expect(shouldEmailReachability(mondayMorning)).toBe(true);
+  });
+
+  it('stays quiet on other days by default', () => {
+    expect(shouldEmailReachability(tuesdayMorning)).toBe(false);
+  });
+
+  it('reads the weekday in Eastern time, not UTC', () => {
+    // 03:30 UTC Tuesday is 22:30 ET Monday.
+    expect(etWeekday(mondayLateEt)).toBe(1);
+  });
+
+  it('parses custom alert days', () => {
+    expect(parseAlertDays('mon,thu')).toEqual([1, 4]);
+    expect(parseAlertDays(' Friday ')).toEqual([5]);
+    expect(shouldEmailReachability(tuesdayMorning, parseAlertDays('tue'))).toBe(true);
+  });
+
+  it('falls back to Monday on empty or invalid input', () => {
+    expect(parseAlertDays(undefined)).toEqual([1]);
+    expect(parseAlertDays('')).toEqual([1]);
+    expect(parseAlertDays('someday')).toEqual([1]);
   });
 });
