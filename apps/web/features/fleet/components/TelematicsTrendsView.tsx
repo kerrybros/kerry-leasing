@@ -74,7 +74,7 @@ export function TelematicsTrendsView({
         {/* LEFT COLUMN — CHARTS */}
         <div className="lg:col-span-8 flex flex-col gap-4">
           {/* Pie Charts — side by side at the top */}
-          <div style={{ display: 'flex', gap: 16 }}>
+          <div className="flex flex-col sm:flex-row gap-4">
             {/* Fuel Usage Breakdown */}
             <Card className="flex-1">
               <CardContent className="relative pt-4">

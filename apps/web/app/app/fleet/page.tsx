@@ -71,7 +71,7 @@ export default function FleetOverviewPage() {
     <div className="w-full">
       {/* Sticky Page Header */}
       <div className="sticky top-0 z-30 border-b border-border bg-background px-3 py-3 shadow-sm">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
           {/* Left: title */}
           <div className="shrink-0">
             <div className="flex items-center gap-3">
@@ -86,7 +86,7 @@ export default function FleetOverviewPage() {
           </div>
 
           {/* Right: unit type filter + date picker */}
-          <div className="flex items-center gap-3 shrink-0 flex-wrap justify-end">
+          <div className="flex items-center gap-3 flex-wrap md:shrink-0 md:justify-end">
             <UnitTypeFilter
               value={fleet.selectedUnitTypes}
               onChange={fleet.setSelectedUnitTypes}
@@ -133,7 +133,7 @@ export default function FleetOverviewPage() {
           <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Fleet Totals</h2>
           <p className="text-xs text-muted-foreground">{dateLabel}</p>
         </div>
-        <div className="grid grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {(fleet.telematicsLoading || fleet.repairsLoading) ? (
             Array.from({ length: 11 }).map((_, i) => <SkeletonKpiCard key={i} />)
           ) : (
@@ -163,7 +163,7 @@ export default function FleetOverviewPage() {
       </div>
 
       {/* Tab Bar */}
-      <div className="flex justify-between items-end border-b border-border mb-6">
+      <div className="flex flex-wrap justify-between items-end gap-y-2 border-b border-border mb-6">
         <div className="flex gap-1">
           <button
             className={`px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
