@@ -359,6 +359,23 @@ export async function getUsedRange(
 }
 
 /**
+ * The drive item's content tag (cTag), which changes only when the file's
+ * contents change. One small metadata call, so a caller can skip downloading
+ * and re-parsing a file that has not changed.
+ */
+export async function getDriveItemContentTag(
+  cfg: GraphClientConfig,
+  itemId: string
+): Promise<string | null> {
+  const token = await getAccessToken(cfg.tenantId, cfg.clientId, cfg.clientSecret);
+  const siteId = await resolveSiteId(token, cfg.siteHostname, cfg.sitePath);
+  const drive = await resolveDriveId(token, siteId);
+  const url = `${GRAPH_BASE}/drives/${drive.id}/items/${itemId}?$select=cTag,eTag`;
+  const item = await graphFetch<{ cTag?: string; eTag?: string }>(url, token);
+  return item.cTag ?? item.eTag ?? null;
+}
+
+/**
  * Downloads the raw bytes of a drive item (e.g. an .xlsx/.xlsm file) so they
  * can be parsed locally with a library like exceljs. One Graph call.
  */
