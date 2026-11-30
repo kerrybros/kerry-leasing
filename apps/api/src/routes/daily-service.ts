@@ -150,8 +150,13 @@ function extractFormat(cell: ExcelJS.Cell): CellFormat {
  * Use UTC accessors so a date stored as "4/22/2026" doesn't render as the 21st
  * on Eastern boxes, and keep it short.
  */
-function extractCellText(cell: ExcelJS.Cell): string {
-  const value = cell.value;
+export function extractCellText(cell: Pick<ExcelJS.Cell, 'value' | 'text'>): string {
+  let value: unknown = cell.value;
+  // A formula cell (e.g. the sheet's "=TODAY()" banner) holds { formula, result }
+  // and its .text is the result's Date.toString(), so unwrap a Date result too.
+  if (value && typeof value === 'object' && !(value instanceof Date) && 'result' in value) {
+    value = (value as { result?: unknown }).result;
+  }
   if (value instanceof Date) {
     const m = value.getUTCMonth() + 1;
     const d = value.getUTCDate();

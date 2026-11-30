@@ -24,8 +24,14 @@ import { config } from '../config.js';
 import { loadSamsaraTelematicsVinSetForServicePlan } from '../lib/servicePlanSamsaraTelematics.js';
 import { invalidateCachesAfterServicePlanChange } from '../lib/fleetCache.js';
 import { integrationStatus } from '../features/opsStatus/opsStatus.js';
+import { resolveOrgNames } from '../lib/mapOrgId.js';
 import { evaluateCronHealth } from '../features/cronHealth/cronHealth.js';
 import { gatherCronHealthChecks } from '../features/cronHealth/cronHealthData.js';
+
+
+/** Clerk org name by id; throws when Clerk does not know the id. */
+const fetchClerkOrgName = async (organizationId: string): Promise<string> =>
+  (await clerk.organizations.getOrganization({ organizationId })).name;
 
 const router = Router();
 
@@ -592,14 +598,7 @@ router.get('/cron-runs', async (req: AuthRequest, res) => {
       }
     }
 
-    const clerkOrgs = await Promise.allSettled(
-      [...clerkOrgIds].map((id) => clerk.organizations.getOrganization({ organizationId: id }))
-    );
-    const orgNameMap = new Map<string, string>();
-    [...clerkOrgIds].forEach((id, i) => {
-      const r = clerkOrgs[i];
-      if (r.status === 'fulfilled') orgNameMap.set(id, r.value.name);
-    });
+    const orgNameMap = await resolveOrgNames(clerkOrgIds, fetchClerkOrgName);
 
     const enriched = runs.map((run) => {
       const report = run.report as {
@@ -671,15 +670,7 @@ router.get('/cron-health', async (_req: AuthRequest, res) => {
     });
 
     // Enrich with Clerk org names
-    const clerkOrgIds = [...new Set(accounts.map(a => a.clerkOrgId))];
-    const clerkOrgs = await Promise.allSettled(
-      clerkOrgIds.map(id => clerk.organizations.getOrganization({ organizationId: id }))
-    );
-    const orgNameMap = new Map<string, string>();
-    clerkOrgIds.forEach((id, i) => {
-      const r = clerkOrgs[i];
-      if (r.status === 'fulfilled') orgNameMap.set(id, r.value.name);
-    });
+    const orgNameMap = await resolveOrgNames(accounts.map(a => a.clerkOrgId), fetchClerkOrgName);
 
     const now = Date.now();
     const enriched = accounts.map(a => {

@@ -158,7 +158,21 @@ function DefectsTable({
   onOpenPdf: (url: string, label: string) => void;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const cols = ['', 'Defect', 'Status', 'Created', 'Asset', 'Priority', 'Type', 'Inspection'];
+  // Whiparound's defects API returns no priority or type (checked 2026-11-30:
+  // null on all 338 rows), so those columns only appear if it starts sending them.
+  const showPriority = defects.some((d) => d.defectPriority);
+  const showType = defects.some((d) => d.defectType);
+  const cols = [
+    '',
+    'Defect',
+    'Issue',
+    'Status',
+    'Created',
+    'Asset',
+    ...(showPriority ? ['Priority'] : []),
+    ...(showType ? ['Type'] : []),
+    'Inspection',
+  ];
   const colCount = cols.length;
 
   return (
@@ -208,6 +222,7 @@ function DefectsTable({
                   <td className="py-3 pr-6 font-medium whitespace-nowrap">
                     {d.defectRef ?? `#${d.whiparoundId}`}
                   </td>
+                  <td className="py-3 pr-6">{d.defectName ?? '-'}</td>
                   <td className="py-3 pr-6">
                     <StatusBadge status={d.status} />
                   </td>
@@ -215,8 +230,10 @@ function DefectsTable({
                     {formatDate(d.defectCreatedAt)}
                   </td>
                   <td className="py-3 pr-6 font-medium">{d.assetName ?? '—'}</td>
-                  <td className="py-3 pr-6 text-muted-foreground">{d.defectPriority ?? 'Undefined'}</td>
-                  <td className="py-3 pr-6 text-muted-foreground">{d.defectType ?? '—'}</td>
+                  {showPriority && (
+                    <td className="py-3 pr-6 text-muted-foreground">{d.defectPriority ?? '-'}</td>
+                  )}
+                  {showType && <td className="py-3 pr-6 text-muted-foreground">{d.defectType ?? '-'}</td>}
                   <td className="py-3 pr-6 text-muted-foreground">
                     {d.inspectionId ? (
                       <span className="font-mono text-xs text-primary">{d.inspectionId}</span>

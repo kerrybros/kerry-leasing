@@ -370,18 +370,17 @@ export default function AdminSmsReportsPage() {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <Label htmlFor="sendHour">Send hour (Monday, Eastern Time)</Label>
-                    <select
-                      id="sendHour"
-                      className="border rounded px-2 py-1 text-sm"
-                      value={config.sendHourEt}
-                      onChange={(e) => setConfig({ ...config, sendHourEt: Number(e.target.value) })}
-                    >
-                      {[5, 6, 7, 8].map((h) => (
-                        <option key={h} value={h}>{h}:00 AM ET</option>
-                      ))}
-                    </select>
+                  <div className="space-y-1">
+                    <Label>Schedule</Label>
+                    {/* The hour used to be picked here, but the send has run on the Render
+                        cron's own schedule since it was split into prepare and dispatch
+                        (2026-10-13), so a picker here changed nothing. */}
+                    <p className="text-sm">
+                      Every Tuesday, Eastern Time: cards are prepared at 7:00 AM and sent to drivers at 10:00 AM.
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Set on the kerry-weekly-driver-sms cron job in Render.
+                    </p>
                   </div>
 
                   <div className="flex items-center gap-3 pt-2">
