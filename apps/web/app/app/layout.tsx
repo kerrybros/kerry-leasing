@@ -22,7 +22,10 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
 } from '@/components/ui/sidebar';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { Truck, Settings, Users, Building2, Activity, BarChart3, ClipboardCheck, Map, KeyRound, Lock, FileSpreadsheet } from 'lucide-react';
 
 const defaultOrgSettings = {
@@ -40,8 +43,19 @@ const defaultOrgSettings = {
 const INTERNAL_SESSION_KEY = 'kl_internal_unlocked';
 const INTERNAL_PIN = '5255';
 
+/** On phones the sidebar is a drawer; close it once a link has been followed. */
+function CloseMobileSidebarOnNavigate() {
+  const pathname = usePathname();
+  const { isMobile, setOpenMobile } = useSidebar();
+  useEffect(() => {
+    if (isMobile) setOpenMobile(false);
+  }, [pathname, isMobile, setOpenMobile]);
+  return null;
+}
+
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const isMobile = useIsMobile();
   const { data: orgSettings = defaultOrgSettings } = useOrgSettingsQuery();
   const { organization, membership } = useOrganization();
   const [mounted, setMounted] = useState(false);
@@ -147,7 +161,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <LastActiveOrgSync />
       <PageViewTracker />
       <OrgBrandTheme />
-      <Sidebar collapsible="none">
+      <CloseMobileSidebarOnNavigate />
+      {/* Fixed column on desktop; a slide-out drawer on phones, where a fixed
+          column took 40% of the screen and cut off every table. */}
+      <Sidebar collapsible={isMobile ? 'offcanvas' : 'none'}>
         {/* Logo */}
         <SidebarHeader className="py-3 px-2">
           <Link href="/app/fleet" className="no-underline block">
@@ -299,6 +316,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </Sidebar>
 
       <SidebarInset>
+        {/* Phone-only top bar with the menu button that opens the drawer. */}
+        <div className="md:hidden sticky top-0 z-20 flex items-center gap-2 border-b border-border bg-background px-3 py-2">
+          <SidebarTrigger aria-label="Open menu" />
+          <Link href="/app/fleet" className="no-underline flex items-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logos/Kerry Leasing Logo.png" alt="Kerry Leasing" style={{ height: 24, width: 'auto' }} />
+          </Link>
+          {mounted && organization?.name && (
+            <span className="ml-auto truncate text-xs text-muted-foreground">{organization.name}</span>
+          )}
+        </div>
         <main className="flex-1 min-h-0 min-w-0 overflow-auto">
           {children}
         </main>

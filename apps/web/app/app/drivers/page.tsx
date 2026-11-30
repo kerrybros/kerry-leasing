@@ -42,7 +42,7 @@ const ALL_COLUMNS: {
   {
     key: 'motiveSafetyScore',
     label: 'Motive Safety Score',
-    shortLabel: 'Safety',
+    shortLabel: 'Motive Score',
     higherIsBetter: true,
     tooltip:
       "Motive's own driver safety score, shown exactly as Motive reports it. " +
@@ -121,10 +121,15 @@ const ALL_COLUMNS: {
   },
   {
     key: 'hardEvents',
-    label: 'Hard Events',
-    shortLabel: 'Hard Events',
+    label: 'Safety Events',
+    shortLabel: 'Safety Events',
     higherIsBetter: false,
-    format: v => v === 0 ? '—' : String(v),
+    tooltip:
+      'Every scored safety event in the selected period: hard braking, acceleration and ' +
+      'cornering, valid speeding, and dash camera events such as tailgating, unsafe lane ' +
+      "changes and lane swerving. Motive's Safety Score does not count camera events, so a " +
+      'driver can score 100 and still have events here. Open a driver to see the events by type.',
+    format: v => v === 0 ? '-' : String(v),
     colorFn: v => v > 10 ? 'text-destructive font-semibold' : v > 5 ? 'text-amber-600 dark:text-amber-400' : '',
   },
 ];
