@@ -8,6 +8,7 @@
  */
 
 import { notFound } from 'next/navigation';
+import { headers } from 'next/headers';
 import { DriverScorecardOnePager, type OnePagerSnapshot } from '@/features/drivers/components/DriverScorecardOnePager';
 
 interface SnapshotResponse {
@@ -20,7 +21,13 @@ interface SnapshotResponse {
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4100';
 
 async function loadSnapshot(token: string): Promise<SnapshotResponse | null> {
-  const res = await fetch(`${API_URL}/r/${encodeURIComponent(token)}`, { cache: 'no-store' });
+  // Forward the viewer's user agent so the API can tell a driver opening the
+  // link from a messaging app fetching it to draw a preview card.
+  const viewerUa = headers().get('user-agent') ?? '';
+  const res = await fetch(`${API_URL}/r/${encodeURIComponent(token)}`, {
+    cache: 'no-store',
+    headers: { 'x-viewer-ua': viewerUa },
+  });
   if (res.status === 404 || res.status === 410) return null;
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();

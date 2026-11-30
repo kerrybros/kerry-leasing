@@ -26,6 +26,7 @@ import emailUnsubscribeRoutes from './emailUnsubscribe.js';
 import twilioWebhookRoutes from './twilioWebhooks.js';
 import adminSmsReportsRoutes from './adminSmsReports.js';
 import smsReportsRoutes from './smsReports.js';
+import usageRoutes from './usage.js';
 import { LinkOrgSchema, RepairCustomerSchema, parseBody } from '../lib/validate.js';
 import { getRedis } from '../lib/redis.js';
 import { BrandColorPreset } from '../generated/app-client/index.js';
@@ -476,6 +477,9 @@ router.use('/daily-service', dailyServiceRoutes);
 
 // Mount Whip Around read routes
 router.use('/whiparound', whiparoundRoutes);
+
+// Portal page-view tracking (any signed-in user; feeds the admin Usage page)
+router.use('/usage', usageRoutes);
 
 // Mount public tokenized weekly-report endpoint (no Clerk auth — drivers use SMS link)
 router.use('/r', publicReportsRoutes);
