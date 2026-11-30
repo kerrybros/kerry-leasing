@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { useOrganization } from '@clerk/nextjs';
@@ -113,6 +113,10 @@ export default function IdleMapClient() {
   const [selectedUnitTypes, setSelectedUnitTypes] = useState<UnitType[]>([]);
   const [modalTarget, setModalTarget] = useState<ModalTarget | null>(null);
   const [unitPanelOpen, setUnitPanelOpen] = useState(true);
+  // On a phone the vehicle list covers most of the map, so start it closed there.
+  useEffect(() => {
+    if (window.innerWidth < 768) setUnitPanelOpen(false);
+  }, []);
   const [flyToCoords, setFlyToCoords] = useState<{ lat: number; lon: number } | null>(null);
 
   // Sync UI state to URL params
