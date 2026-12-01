@@ -101,7 +101,7 @@ export default function TeamPage() {
                   <TableHead className="pl-4">Name</TableHead>
                   <TableHead>Email</TableHead>
                   <TableHead>Role</TableHead>
-                  <TableHead>Joined</TableHead>
+                  <TableHead className="hidden sm:table-cell">Joined</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -122,13 +122,13 @@ export default function TeamPage() {
                           <span className="ml-2 text-[10px] text-muted-foreground font-normal">(you)</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-muted-foreground text-sm">{email}</TableCell>
+                      <TableCell className="text-muted-foreground text-sm break-all sm:break-normal">{email}</TableCell>
                       <TableCell>
                         <Badge variant={role === 'Admin' ? 'default' : 'secondary'} className="text-[10px]">
                           {role}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-muted-foreground text-sm">{joined}</TableCell>
+                      <TableCell className="text-muted-foreground text-sm hidden sm:table-cell">{joined}</TableCell>
                     </TableRow>
                   );
                 })}
@@ -160,7 +160,7 @@ export default function TeamPage() {
                   <TableRow key={inv.id}>
                     <TableCell className="pl-4 flex items-center gap-2">
                       <Mail className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span className="text-sm">{inv.emailAddress}</span>
+                      <span className="text-sm break-all sm:break-normal">{inv.emailAddress}</span>
                     </TableCell>
                     <TableCell className="text-muted-foreground text-sm">
                       {new Date(inv.createdAt).toLocaleDateString('en-US', {
