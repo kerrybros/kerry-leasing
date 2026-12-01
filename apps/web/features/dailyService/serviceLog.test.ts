@@ -90,3 +90,22 @@ describe('compareCells', () => {
     expect(compareCells('', '1/1/2026', 'desc')).toBeGreaterThan(0);
   });
 });
+
+describe('group gaps', () => {
+  it('marks a row that follows blank rows between groups, not after the header', () => {
+    const m = buildSheetModel({
+      name: 'Out of Service',
+      text: [
+        ['Unit', 'Date Out of Service', 'Reason for Repair'],
+        ['', '', ''],
+        ['2182', '1/23/2026', 'LONG TEST DRIVE'],
+        ['2267', '9/9/2026', 'WAITING TIRES'],
+        ['', '', ''],
+        ['', '', ''],
+        ['724', '9/1/2026', 'WINGPLATE ARRIVED'],
+      ],
+      formats: [],
+    });
+    expect(m.rows.map(r => [r.cells[0], r.gapBefore])).toEqual([['2182', false], ['2267', false], ['724', true]]);
+  });
+});

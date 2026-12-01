@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import { Search, X, ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
 import { buildSheetModel, viewRows, type SheetInput, type ViewState } from './serviceLog';
 
@@ -137,7 +137,12 @@ export function ServiceLogTable({
           </thead>
           <tbody>
             {rows.map(r => (
-              <tr key={r.source} style={r.fill ? { backgroundColor: r.fill } : undefined} className={r.fill ? '' : 'hover:bg-muted/40'}>
+              <Fragment key={r.source}>
+              {/* The sheet's gap between groups, kept while rows are in sheet order. */}
+              {sheetOrder && r.gapBefore && (
+                <tr aria-hidden="true"><td colSpan={model.header.length} className="h-4 border-b border-border/60 bg-muted/30" /></tr>
+              )}
+              <tr style={r.fill ? { backgroundColor: r.fill } : undefined} className={r.fill ? '' : 'hover:bg-muted/40'}>
                 {r.cells.map((cell, c) => {
                   const hideRepeat = sheetOrder && r.inherited[c];
                   const isDue = model.facets.some(f => f.col === c && /due/i.test(f.name)) && /^due$/i.test(cell.trim());
@@ -153,6 +158,7 @@ export function ServiceLogTable({
                   );
                 })}
               </tr>
+              </Fragment>
             ))}
             {rows.length === 0 && (
               <tr>

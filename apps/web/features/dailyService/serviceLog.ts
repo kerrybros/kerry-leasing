@@ -32,6 +32,8 @@ export interface SheetRow {
   inherited: boolean[];
   /** The row's highlight colour from the sheet (e.g. on site, completed), if any. */
   fill: string | null;
+  /** Blank rows sat just above this row in the sheet: a gap between groups. */
+  gapBefore: boolean;
 }
 
 export interface Facet {
@@ -166,9 +168,14 @@ export function buildSheetModel(tab: SheetInput): SheetModel {
   }
 
   const header = pad(tab.text[headerRow] ?? []);
-  const data: { source: number; cells: string[] }[] = [];
+  const data: { source: number; cells: string[]; gapBefore: boolean }[] = [];
+  let sawBlank = false;
   for (let i = headerRow + 1; i < tab.text.length; i++) {
-    if (!isBlank(tab.text[i])) data.push({ source: i, cells: pad(tab.text[i]) });
+    if (isBlank(tab.text[i])) { sawBlank = true; continue; }
+    // A blank run between two data rows is the sheet's group separator; the
+    // blanks between the header and the first row are just spacing.
+    data.push({ source: i, cells: pad(tab.text[i]), gapBefore: sawBlank && data.length > 0 });
+    sawBlank = false;
   }
 
   const groupCol = findGroupCol(header, data.map(d => d.cells));
@@ -181,7 +188,7 @@ export function buildSheetModel(tab: SheetInput): SheetModel {
       else if (group) { cells[groupCol] = group; inherited[groupCol] = true; }
     }
     const fill = (tab.formats[d.source] ?? []).map(f => f?.fill).find(Boolean) ?? null;
-    return { source: d.source, cells, inherited, fill };
+    return { source: d.source, cells, inherited, fill, gapBefore: d.gapBefore };
   });
 
   return { caption, legend, headerRow, header, groupCol, rows, facets: findFacets(header, rows) };
