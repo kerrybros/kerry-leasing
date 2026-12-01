@@ -467,6 +467,23 @@ export default function ScorecardPage() {
     () => weeks[weeks.length - 1].key
   );
 
+  // On the first of the month (or a Monday) the newest period has no report
+  // yet, so opening on it showed an empty page. Until the person picks a
+  // period themselves, start on the newest one the report actually covers.
+  const pickedPeriod = useRef(false);
+  const coverageEnd = settingsForRange?.requireReportBackedDriverData
+    ? (settingsForRange.reportCoverageThrough ?? null)
+    : null;
+  useEffect(() => {
+    if (pickedPeriod.current || !coverageEnd) return;
+    const newestCovered = (list: { key: string; start: string }[]) =>
+      [...list].reverse().find(p => p.start <= coverageEnd)?.key;
+    const m = newestCovered(months);
+    const w = newestCovered(weeks);
+    if (m) setSelectedMonthKey(m);
+    if (w) setSelectedWeekKey(w);
+  }, [coverageEnd, months, weeks]);
+
   const periods = granularity === 'monthly' ? months : weeks;
   const selectedKey = granularity === 'monthly' ? selectedMonthKey : selectedWeekKey;
   const setSelectedKey = granularity === 'monthly' ? setSelectedMonthKey : setSelectedWeekKey;
@@ -625,27 +642,6 @@ export default function ScorecardPage() {
     );
   }
 
-  // This customer's driver figures come only from the Motive dashboard report.
-  // When no report covers the selected range we serve nothing rather than
-  // falling back to the API, which inflates idle on yard trucks. Say so plainly:
-  // a blank table with no explanation reads as "nobody drove".
-  if (noReportCoverage) {
-    return (
-      <div className="w-full p-6">
-        <EmptyState
-          title="No Motive report for this period"
-          description={
-            'Driver figures for this account come only from the Motive dashboard report, ' +
-            'never from the Motive API, which measures idle differently. No report covers ' +
-            'the selected period yet, so nothing is shown rather than numbers that would not ' +
-            'match Motive. Reports arrive the day after, so the most recent day or two may ' +
-            'not be available until the next pull.'
-          }
-        />
-      </div>
-    );
-  }
-
   if (!orgSettingsQuery.isPending && !canShow) {
     return (
       <div className="w-full p-6 pt-8">
@@ -734,7 +730,7 @@ export default function ScorecardPage() {
             {/* Period dropdown */}
             <select
               value={selectedKey}
-              onChange={e => setSelectedKey(e.target.value)}
+              onChange={e => { pickedPeriod.current = true; setSelectedKey(e.target.value); }}
               className="h-9 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
             >
               <optgroup label="Quick">
@@ -792,6 +788,18 @@ export default function ScorecardPage() {
             monthlyByDriver={monthlyByDriver}
             weeks={momWeeks}
             weeklyByDriver={weeklyByDriver}
+          />
+        ) : noReportCoverage ? (
+          // Driver figures for this customer come only from the Motive dashboard
+          // report; with no report for the range we show nothing rather than API
+          // figures, which inflate idle on yard trucks. The period picker above
+          // stays, so an earlier period is one click away.
+          <EmptyState
+            title="No Motive report for this period yet"
+            description={
+              'Driver figures for this account come only from the Motive dashboard report, ' +
+              'which arrives the day after. Pick an earlier period above to see the latest complete figures.'
+            }
           />
         ) : driverRows.length === 0 ? (
           <EmptyState
