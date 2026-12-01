@@ -1,11 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { FileSpreadsheet, RefreshCw, AlertCircle } from 'lucide-react';
 import { useApiClient } from '@/hooks/useApiClient';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { ServiceLogTable, EMPTY_VIEW } from '@/features/dailyService/ServiceLogTable';
-import type { SheetInput, ViewState } from '@/features/dailyService/serviceLog';
+import { ServiceLogSheets } from '@/features/dailyService/ServiceLogSheets';
+import type { SheetInput } from '@/features/dailyService/serviceLog';
 
 // The workbook as the API sends it; merged ranges are no longer drawn (the
 // table shows the title rows as a caption instead).
@@ -23,28 +22,11 @@ interface WorkbookResponse {
 
 const AUTO_REFRESH_MS = 60_000;
 
-// The "Out of Service" tab leads — it's the one the service team opens to first.
-// Match is normalized (case/spacing/punctuation-insensitive) so a small rename
-// in the source workbook won't silently fall back to the old order.
-function isOutOfServiceTab(name: string): boolean {
-  return name.replace(/[^a-z0-9]/gi, '').toLowerCase().includes('outofservice');
-}
-
-function orderTabs<T extends { name: string }>(tabs: T[]): T[] {
-  const oos = tabs.filter((t) => isOutOfServiceTab(t.name));
-  const rest = tabs.filter((t) => !isOutOfServiceTab(t.name));
-  return [...oos, ...rest];
-}
-
 export default function DailyServicePage() {
   const { getApi } = useApiClient();
   const [data, setData] = useState<WorkbookResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<string | null>(null);
-  // Per tab: search, sort and quick filters. Kept across the minute refresh.
-  const [views, setViews] = useState<Record<string, ViewState>>({});
-  const initialLoadRef = useRef(true);
 
   const refresh = useCallback(async () => {
     setIsRefreshing(true);
@@ -53,10 +35,6 @@ export default function DailyServicePage() {
       const result = await api.get<WorkbookResponse>('/daily-service/workbook');
       setData(result);
       setError(null);
-      if (initialLoadRef.current && result.tabs.length > 0) {
-        setActiveTab(orderTabs(result.tabs)[0].name);
-        initialLoadRef.current = false;
-      }
     } catch (err) {
       // On error: keep stale data visible so customers never see a blank page
       const message = err instanceof Error ? err.message : 'Failed to load workbook';
@@ -104,10 +82,6 @@ export default function DailyServicePage() {
 
   if (!data) return null;
 
-  // Out of Service first; everything else keeps its workbook order.
-  const orderedTabs = orderTabs(data.tabs);
-  const defaultTabName = orderedTabs[0]?.name;
-
   return (
     <div className="flex flex-col p-4 pt-6 gap-3" style={{ height: '100vh' }}>
       <div className="flex items-center justify-between">
@@ -117,7 +91,7 @@ export default function DailyServicePage() {
           {error && (
             <span className="text-xs text-amber-600 flex items-center gap-1">
               <AlertCircle className="h-3 w-3" />
-              Showing cached data — last refresh failed
+              Showing cached data: the last refresh failed
             </span>
           )}
         </div>
@@ -136,41 +110,8 @@ export default function DailyServicePage() {
         </div>
       </div>
 
-      <div className="relative flex-1 min-h-0 rounded-xl border border-border overflow-hidden">
-        <Tabs
-          value={activeTab ?? defaultTabName}
-          onValueChange={(v) => setActiveTab(v as string)}
-          className="h-full flex flex-col gap-0"
-        >
-          <TabsList className="m-2 self-start gap-1">
-            {orderedTabs.map((tab) => {
-              const isActive = (activeTab ?? defaultTabName) === tab.name;
-              return (
-                <TabsTrigger
-                  key={tab.name}
-                  value={tab.name}
-                  className={
-                    isActive
-                      ? 'bg-primary text-primary-foreground shadow-sm font-semibold px-3'
-                      : 'text-muted-foreground hover:text-foreground px-3'
-                  }
-                >
-                  {tab.name.trim()}
-                </TabsTrigger>
-              );
-            })}
-          </TabsList>
-          {orderedTabs.map((tab) => (
-            <TabsContent key={tab.name} value={tab.name} className="flex-1 min-h-0 overflow-hidden">
-              <ServiceLogTable
-                tab={tab}
-                view={views[tab.name] ?? EMPTY_VIEW}
-                onChange={(v) => setViews((prev) => ({ ...prev, [tab.name]: v }))}
-              />
-            </TabsContent>
-          ))}
-        </Tabs>
-      </div>
+      {/* Search, sort and filters live per sheet inside, and survive the minute refresh. */}
+      <ServiceLogSheets sheets={data.tabs} />
     </div>
   );
 }

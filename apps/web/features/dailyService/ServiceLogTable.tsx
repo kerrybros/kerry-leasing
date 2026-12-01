@@ -75,26 +75,24 @@ export function ServiceLogTable({
             )}
           </div>
           {model.facets.map(f => {
-            const current = view.only[f.col] ?? null;
-            const chip = (label: string, active: boolean, onClick: () => void, count?: number) => (
-              <button
-                key={label}
-                type="button"
-                onClick={onClick}
-                aria-pressed={active}
-                className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
-                  active ? 'bg-primary text-primary-foreground border-primary' : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted'
-                }`}
-              >
-                {label}{count != null && <span className="ml-1 opacity-70">{count}</span>}
-              </button>
-            );
+            const current = view.only[f.col] ?? '';
+            const label = f.name.replace(/\?$/, '');
             return (
-              <div key={f.col} className="flex flex-wrap items-center gap-1" role="group" aria-label={`Filter by ${f.name}`}>
-                <span className="text-xs text-muted-foreground mr-0.5">{f.name.replace(/\?$/, '')}:</span>
-                {chip('All', current === null, () => setOnly(f.col, null))}
-                {f.values.map(v => chip(v.value, current === v.value, () => setOnly(f.col, current === v.value ? null : v.value), v.count))}
-              </div>
+              <label key={f.col} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                {label}
+                <select
+                  value={current}
+                  onChange={e => setOnly(f.col, e.target.value === '' ? null : e.target.value)}
+                  className={`rounded-md border px-2 py-1 text-xs bg-background outline-none focus:ring-1 focus:ring-primary ${
+                    current ? 'border-primary text-foreground font-medium' : 'border-border text-foreground'
+                  }`}
+                >
+                  <option value="">All ({model.rows.length})</option>
+                  {f.values.map(v => (
+                    <option key={v.value} value={v.value}>{v.value} ({v.count})</option>
+                  ))}
+                </select>
+              </label>
             );
           })}
           <span className="ml-auto text-xs text-muted-foreground">
