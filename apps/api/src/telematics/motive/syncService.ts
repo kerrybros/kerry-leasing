@@ -16,6 +16,7 @@ import { syncMotiveScorecard } from './sync/syncMotiveScorecard.js';
 import { syncDriverPerformanceEvents } from './sync/syncDriverPerformanceEvents.js';
 import { syncMotiveSpeeding } from './sync/syncMotiveSpeeding.js';
 import { syncMotiveUsers } from './sync/syncMotiveUsers.js';
+import { applyMotivePhones, phoneTail } from '../../features/drivers/motivePhoneSource.js';
 import { reconcileMotiveVehicleFromDrivingPeriods } from './sync/reconcileMotiveVehicleFromDrivingPeriods.js';
 import { SyncResult } from './types.js';
 import { planMotiveDailyPasses } from './lookback.js';
@@ -223,6 +224,19 @@ export async function syncMotiveOrgForDate(
     );
     orgResult.results.push(driverMasterResult);
     driverMasterLastSyncAt.set(clerkOrgId, Date.now());
+    // Motive is the source of truth for driver phone numbers: push the fresh
+    // roster's numbers onto the driver contacts the weekly reports go to.
+    if (!driverMasterResult.skipped) {
+      try {
+        const phones = await applyMotivePhones(appPrisma, clerkOrgId, { apply: true });
+        console.log(`  ✓ Driver phones: ${phones.changes.length} updated from Motive, ${phones.conflicts.length} conflict(s)`);
+        for (const c of phones.conflicts) {
+          console.warn(`    [Motive phones] ${c.displayName} wants ${phoneTail(c.wanted)}, held by ${c.heldBy}: ${c.why}`);
+        }
+      } catch (err: any) {
+        console.warn(`  ⚠ Driver phones: ${err.message ?? err}`);
+      }
+    }
     console.log(
       driverMasterResult.skipped
         ? `  ⏭  Driver master: skipped (${driverMasterResult.skipReason})`

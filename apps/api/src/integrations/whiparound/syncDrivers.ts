@@ -4,10 +4,12 @@
  * Pulls /drivers for an org and reconciles into DriverContact:
  *  - Filters out is_admin and on_hold drivers
  *  - Match priority: existing whiparoundDriverId → email → normalized name → create new
- *  - Phone overwrite rules:
- *      MANUAL contacts        → never touch phoneE164 (admin authoritative)
- *      MOTIVE_AUTO contacts   → upgrade phoneE164 + email + whiparoundDriverId from WP
- *      WHIPAROUND_SYNC rows   → keep in sync with latest WP values
+ *  - Phone rules (Motive is the source of truth for phones, see
+ *    features/drivers/motivePhoneSource.ts):
+ *      MANUAL contacts                      → never touch phoneE164 (admin authoritative)
+ *      linked to a Motive driver with a phone → Motive's number wins; WP never overwrites it
+ *      everything else                      → WP mobile fills or updates phoneE164
+ *    After the loop, applyMotivePhones() brings every contact in line with Motive.
  *
  * Returns a per-step summary in the same shape used by inspection/defect sync
  * so it slots into the existing Whiparound daily cron.
@@ -19,6 +21,7 @@ import { rosterImpliesSmsConsent, initialConsentFields } from '../../features/sm
 import { DriverContactSource } from '../../generated/app-client/index.js';
 import { WhiparoundClient } from './client.js';
 import { dedupContactsByEmail } from './dedupContactsByEmail.js';
+import { applyMotivePhones, phoneTail } from '../../features/drivers/motivePhoneSource.js';
 
 interface RawDriver {
   id?: number;
@@ -130,8 +133,17 @@ export async function syncWhiparoundDrivers(
   // first master sync completes.
   const masterRows = await prisma.motiveDriverMaster.findMany({
     where: { clerkOrgId },
-    select: { motiveDriverId: true, firstName: true, lastName: true, email: true, status: true },
+    select: { motiveDriverId: true, firstName: true, lastName: true, email: true, status: true, phone: true },
   });
+  // Motive's phone per driver. Where Motive has one, it is the driver's number
+  // and Whiparound's mobile is ignored.
+  const motivePhoneById = new Map<number, string>();
+  for (const m of masterRows) {
+    const p = normalizePhone(m.phone);
+    if (p) motivePhoneById.set(m.motiveDriverId, p);
+  }
+  const motivePhoneOf = (id: number | null | undefined): string | null =>
+    id == null ? null : motivePhoneById.get(id) ?? null;
   // Motive's employment status per driver, used to settle phone-number
   // collisions: a number belongs to whoever is still driving.
   const motiveStatusById = new Map<number, string>();
@@ -203,13 +215,10 @@ export async function syncWhiparoundDrivers(
 
     try {
       if (existing) {
-        // Phone update is gated by source.
-        const allowPhoneUpdate = existing.source !== DriverContactSource.MANUAL;
         const patch: Record<string, unknown> = {};
 
         if (existing.whiparoundDriverId !== wpId) patch.whiparoundDriverId = wpId;
         if (email && existing.email !== email) patch.email = email;
-        if (phoneE164 && allowPhoneUpdate && existing.phoneE164 !== phoneE164) patch.phoneE164 = phoneE164;
         // Attach motiveDriverId from the historical Motive index if the
         // existing row doesn't have one yet. This catches drivers who are
         // in Motive but didn't drive in the last 7 days (so the builder's
@@ -218,6 +227,12 @@ export async function syncWhiparoundDrivers(
           const motiveId = lookupMotiveDriverId(email, normalizedName);
           if (motiveId != null) patch.motiveDriverId = motiveId;
         }
+        // Phone: hand-entered numbers are never touched, and a driver Motive has
+        // a number for keeps Motive's (applyMotivePhones sets it below).
+        const linkedMotiveId = (patch.motiveDriverId as number | undefined) ?? existing.motiveDriverId;
+        const allowPhoneUpdate =
+          existing.source !== DriverContactSource.MANUAL && motivePhoneOf(linkedMotiveId) == null;
+        if (phoneE164 && allowPhoneUpdate && existing.phoneE164 !== phoneE164) patch.phoneE164 = phoneE164;
         // If this row was lazily created from Motive name reconciliation but
         // Whiparound also confirms a match, mark it as cross-system-confirmed.
         // We keep MOTIVE_AUTO as the source unless Whiparound is now the
@@ -290,6 +305,7 @@ export async function syncWhiparoundDrivers(
         // Create new row sourced from Whiparound. If phone collides with an
         // existing row, fall back to creating without phone (admin will merge).
         const motiveDriverId = lookupMotiveDriverId(email, normalizedName);
+        const createPhone = motivePhoneOf(motiveDriverId) ?? phoneE164;
         try {
           await prisma.driverContact.create({
             data: {
@@ -297,7 +313,7 @@ export async function syncWhiparoundDrivers(
               displayName,
               normalizedName,
               email,
-              phoneE164,
+              phoneE164: createPhone,
               whiparoundDriverId: wpId,
               motiveDriverId,
               source: DriverContactSource.WHIPAROUND_SYNC,
@@ -357,6 +373,21 @@ export async function syncWhiparoundDrivers(
     errorCount += dedup.errors;
   } catch (err: any) {
     console.warn(`[Whiparound dedup] failed for ${clerkOrgId}: ${err.message}`);
+  }
+
+  // Motive is the source of truth for phones: settle every contact against it
+  // now that Whiparound has had its say.
+  try {
+    const motive = await applyMotivePhones(prisma, clerkOrgId, { apply: true });
+    for (const ch of motive.changes) {
+      console.log(`[Motive phones] ${ch.displayName}: ${phoneTail(ch.from)} -> ${phoneTail(ch.to)} (${ch.reason})`);
+    }
+    for (const c of motive.conflicts) {
+      console.warn(`[Motive phones] ${c.displayName} wants ${phoneTail(c.wanted)}, held by ${c.heldBy}: ${c.why}`);
+    }
+  } catch (err: any) {
+    errorCount++;
+    console.warn(`[Motive phones] failed for ${clerkOrgId}: ${err.message}`);
   }
 
   // Whiparound returns drivers in its own order, so a number can look contested
