@@ -55,7 +55,10 @@ const CACHE_TTL_MS = 30_000;
 // So once the copy is 30s old we ask Graph whether the file changed (a small
 // metadata call) and only download and parse it again when it did.
 let cache: { at: number; tag: string | null; data: WorkbookResponse } | null = null;
-let inFlight: Promise<WorkbookResponse> | null = null;
+// The parse in progress and the content tag it was started for. A request only
+// joins a parse of the same file version; otherwise a parse of the old file
+// could be cached under the new tag and served until the next edit.
+let inFlight: { tag: string | null; promise: Promise<WorkbookResponse> } | null = null;
 
 // ---------------------------------------------------------------------------
 // Format extraction
@@ -319,10 +322,17 @@ router.get('/workbook', clerkAuthMiddleware, async (_req: AuthRequest, res) => {
       cache.at = now; // unchanged: keep the parsed copy
       return res.json({ ...cache.data, cached: true });
     }
-    // One parse at a time, however many pages poll at once.
-    inFlight ??= fetchWorkbook().finally(() => { inFlight = null; });
-    const data = await inFlight;
-    cache = { at: now, tag, data };
+    // One parse per file version, however many pages poll at once.
+    if (!inFlight || inFlight.tag !== tag) {
+      const promise = fetchWorkbook();
+      const entry = { tag, promise };
+      inFlight = entry;
+      const clear = () => { if (inFlight === entry) inFlight = null; };
+      promise.then(clear, clear);
+    }
+    const started = inFlight;
+    const data = await started.promise;
+    cache = { at: now, tag: started.tag, data };
     res.json({ ...data, cached: false });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
