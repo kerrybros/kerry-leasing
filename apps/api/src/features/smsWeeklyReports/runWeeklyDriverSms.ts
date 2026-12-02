@@ -111,7 +111,9 @@ export async function runWeeklyDriverSms(
     const env = config.nodeEnv === 'production' ? 'prod' : 'dev';
     await Promise.all(
       configs.map((c) =>
-        cacheDelPattern(`${env}:telematics:scorecard:${c.clerkOrgId}:*`).catch((e) =>
+        // The key carries a version and the provider before the org id
+        // (telematicsService.scorecardKey), so match through them.
+        cacheDelPattern(`${env}:telematics:scorecard:*:${c.clerkOrgId}:*`).catch((e) =>
           console.warn(`[smsWeeklyReports] cache invalidation failed for ${c.clerkOrgId}: ${e.message}`),
         ),
       ),
