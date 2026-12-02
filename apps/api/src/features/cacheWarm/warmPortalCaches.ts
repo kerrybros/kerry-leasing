@@ -76,6 +76,8 @@ export function needsRefresh(ttlSecs: number): boolean {
 
 const telematics = new TelematicsService();
 let running = false;
+/** A pass was asked for while one ran (e.g. right after the daily sync): run once more after it. */
+let pending: string | null = null;
 
 async function warmOrg(clerkOrgId: string, hasTelematics: boolean, now: Date): Promise<number> {
   const redis = getRedis();
@@ -103,7 +105,11 @@ async function warmOrg(clerkOrgId: string, hasTelematics: boolean, now: Date): P
 
 /** One pass over every customer. Never throws; never runs twice at once. */
 export async function warmPortalCaches(reason: string): Promise<void> {
-  if (running || !getRedis()) return;
+  if (!getRedis()) return;
+  if (running) {
+    pending = reason;
+    return;
+  }
   running = true;
   const started = Date.now();
   try {
@@ -146,6 +152,11 @@ export async function warmPortalCaches(reason: string): Promise<void> {
     console.error('[warm] pass failed:', err?.message ?? err);
   } finally {
     running = false;
+    if (pending) {
+      const next = pending;
+      pending = null;
+      void warmPortalCaches(next);
+    }
   }
 }
 

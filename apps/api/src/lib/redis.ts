@@ -157,8 +157,17 @@ export async function cacheRefreshIfStale<T>(
   const ttl = await redis.ttl(key);
   // -1 = no expiry (never ours to touch); a healthy entry has plenty of life left.
   if (ttl === -1 || ttl >= refreshBelowSecs) return false;
+  // A payload too big to cache stays missing, so without this marker every pass
+  // would run its loader again for nothing.
+  const tooLargeKey = `${key}:too-large`;
+  if (await redis.exists(tooLargeKey)) return false;
   const json = JSON.stringify(await loader());
-  if (json.length / (1024 * 1024) > 10) return false;
+  const sizeMb = json.length / (1024 * 1024);
+  if (sizeMb > 10) {
+    console.warn(`[Redis] Not warming "${key}": payload too large (${sizeMb.toFixed(1)} MB); skipping it for ${ttlSecs}s`);
+    await redis.setex(tooLargeKey, ttlSecs, '1');
+    return false;
+  }
   await redis.setex(key, ttlSecs, json);
   return true;
 }
