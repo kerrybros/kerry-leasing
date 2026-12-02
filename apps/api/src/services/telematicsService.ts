@@ -40,6 +40,12 @@ import type {
   NormalizedDriverResponse,
 } from '../telematics/interfaces/index.js';
 
+/** The calendar day after a YYYY-MM-DD date (UTC-safe). */
+export function dayAfter(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
 // ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
@@ -82,7 +88,8 @@ export class TelematicsService {
     // card; the latest report ingest in it so a fresh report replaces an older card.
     const provider = await this.resolveProvider(orgId);
     const reportToken = provider === TelematicsProvider.MOTIVE ? await latestReportIngestToken(orgId) : 'na';
-    return `${this.env()}:telematics:scorecard:${provider ?? 'none'}:${orgId}:${startDate}:${endDate}:r${reportToken}`;
+    // v2: Motive safety score anchored to the day after the range (2026-12-01).
+    return `${this.env()}:telematics:scorecard:v2:${provider ?? 'none'}:${orgId}:${startDate}:${endDate}:r${reportToken}`;
   }
 
   /** Null when the org has no provider, which the read answers with {}. */
@@ -746,11 +753,16 @@ export class TelematicsService {
     });
 
     // 7. Attach Motive's own safety score, anchored to the end of the range.
-    //    Motive publishes a ROLLING four week score refreshed weekly, not a
-    //    score for an arbitrary window, so the honest value for any range is
-    //    the latest refresh at or before its end date. That is the number a
-    //    fleet manager sees if they open that driver in Motive.
-    const motiveSafety = await this.motiveSafetyScoresAsOf(orgId, endDate);
+    //    Motive publishes a ROLLING four week score refreshed every Monday, not
+    //    a score for an arbitrary window. The refresh that reflects a range's
+    //    last days is the one on the day AFTER it ends (the Monday after a
+    //    Mon to Sun week), so anchor there: the latest refresh at or before
+    //    endDate + 1. This is the same anchor the weekly driver card uses
+    //    (weeklyReportBuilder), so the Scorecard page and the card a driver
+    //    received show the same Motive number for the same week. Anchoring on
+    //    endDate itself showed the PREVIOUS week's refresh (2026-12-01: 5 of 38
+    //    drivers differed from their card by 5 to 15 points).
+    const motiveSafety = await this.motiveSafetyScoresAsOf(orgId, dayAfter(endDate));
     for (const d of scored) d.motiveSafetyScore = motiveSafety.get(d.driverId) ?? null;
 
     // 8. Rank by score descending

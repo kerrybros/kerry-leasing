@@ -47,8 +47,9 @@ const ALL_COLUMNS: {
     tooltip:
       "Motive's own driver safety score, shown exactly as Motive reports it. " +
       'It is a rolling 4 week score that Motive refreshes weekly, not a score for ' +
-      'the period selected here, so the value shown is Motive\'s most recent refresh ' +
-      'on or before the end of your date range. A dash means Motive has no score for ' +
+      'the period selected here, so the value shown is Motive\'s refresh from the day ' +
+      'after your date range ends (the latest one, if that has not happened yet). ' +
+      'This is the same number on the driver\'s weekly card. A dash means Motive has no score for ' +
       'that driver.',
     // Motive's own rolling four week score, shown exactly as Motive reports it
     // so the dashboard reconciles against Motive. A dash where Motive has none.
